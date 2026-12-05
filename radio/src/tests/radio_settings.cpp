@@ -19,6 +19,7 @@
 
 #include <climits>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 
 #include "gtests.h"
@@ -129,4 +130,64 @@ TEST_F(RadioSettingsFsTest, FullCardKeepsTheSettings)
   }
 
   ASSERT_EQ(writeGeneralSettings(), nullptr);
+}
+
+// Radio settings that cannot be read are replaced by defaults: the models on
+// the SD card must survive it.
+
+extern bool simuCreateDefaultSettings;
+
+#if defined(STORAGE_MODELSLIST)
+  #define CURRENT_MODEL_FILE "MODELS/" DEFAULT_MODEL_FILENAME
+#else
+  #define CURRENT_MODEL_FILE "MODELS/model00.yml"
+#endif
+
+class RadioSettingsResetTest : public RadioSettingsFsTest
+{
+ protected:
+  void SetUp() override
+  {
+    RadioSettingsFsTest::SetUp();
+    std::error_code ec;
+    fs::create_directories(scratchDir / "MODELS", ec);
+    ASSERT_FALSE(ec);
+    // As in the web simulator: no alert (they wait for a key)
+    simuCreateDefaultSettings = true;
+  }
+
+  void TearDown() override
+  {
+    simuCreateDefaultSettings = false;
+    RadioSettingsFsTest::TearDown();
+  }
+
+  std::string readFile(const char* name)
+  {
+    std::ifstream f(scratchDir / name);
+    return std::string(std::istreambuf_iterator<char>(f), {});
+  }
+};
+
+TEST_F(RadioSettingsResetTest, MissingRadioSettingsKeepCurrentModel)
+{
+  const std::string model =
+      "semver: 2.11.0\r\n"
+      "header: \r\n"
+      "   name: \"Keep me\"\r\n";
+  std::ofstream(scratchDir / CURRENT_MODEL_FILE) << model;
+
+  storageReadAll();
+
+  EXPECT_TRUE(fs::exists(scratchDir / "RADIO" / "radio.yml"));
+  EXPECT_STREQ(g_model.header.name, "Keep me");
+  EXPECT_EQ(readFile(CURRENT_MODEL_FILE), model) << "model file overwritten";
+}
+
+TEST_F(RadioSettingsResetTest, MissingRadioSettingsCreateMissingModel)
+{
+  storageReadAll();
+
+  EXPECT_TRUE(fs::exists(scratchDir / "RADIO" / "radio.yml"));
+  EXPECT_TRUE(fs::exists(scratchDir / CURRENT_MODEL_FILE));
 }
