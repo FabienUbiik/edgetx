@@ -24,3 +24,5 @@
 void watchdogSuspend(unsigned int) {}
 uint32_t timersGetUsTick() { return 0; }
 
+// The simulator and the tests drive time through g_tmr10ms
+tmr10ms_t timersGet10msTick() { return g_tmr10ms; }
