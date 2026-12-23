@@ -130,7 +130,14 @@ enum {
 
 #define INTERNAL_MODULE_OFF()   gpio_clear(INTMODULE_PWR_GPIO)
 #define EXTERNAL_MODULE_ON()    gpio_set(EXTMODULE_PWR_GPIO)
+#if defined(EXTMODULE_PWR_ALWAYS_ON)
+// JR bay is powered from boot (see boardInit()); all power-off requests
+// (model change, External RF disabled, ...) are ignored.
+// Initial power-down in pwrInit() uses EXTERNAL_MODULE_PWR_OFF() directly.
+#define EXTERNAL_MODULE_OFF()   do { } while (0)
+#else
 #define EXTERNAL_MODULE_OFF()   gpio_clear(EXTMODULE_PWR_GPIO)
+#endif
 
 // POTS and SLIDERS default configuration
 #if defined(RADIO_TX16S) || defined(RADIO_F16) || defined(RADIO_V16)

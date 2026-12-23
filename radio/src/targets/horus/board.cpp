@@ -204,6 +204,11 @@ void boardInit()
   pwrInit();
   pwrOn();
 
+#if defined(EXTMODULE_PWR_ALWAYS_ON) && defined(HARDWARE_EXTERNAL_MODULE)
+  // Supply battery power to the JR bay right after the power latch engages
+  EXTERNAL_MODULE_ON();
+#endif
+
   TRACE("\nHorus board started :)");
   TRACE("RCC->CSR = %08x", RCC->CSR);
 

@@ -223,10 +223,21 @@ class AnaCalibratedViewWindow : public AnaViewWindow
 
 #if !defined(SIMU) && defined(TP_GT911)
     line = newLine(grid);
-    auto lbl2 = new StaticText(
-        line, rect_t{},
-        std::string("Touch GT911 FW ver: ") + std::to_string(touchGT911fwver),
-        COLOR_THEME_PRIMARY1_INDEX);
+#if defined(TP_ST1633)
+    std::string tpInfo;
+    if (touchGT911Flag)
+      tpInfo = std::string("Touch: GT911 FW ver: ") + std::to_string(touchGT911fwver);
+    else if (touchST1633Flag)
+      tpInfo = std::string("Touch: ST1633 ") + std::to_string(touchST1633ResX) +
+               "x" + std::to_string(touchST1633ResY);
+    else
+      tpInfo = "Touch: not detected";
+#else
+    std::string tpInfo =
+        std::string("Touch GT911 FW ver: ") + std::to_string(touchGT911fwver);
+#endif
+    auto lbl2 = new StaticText(line, rect_t{}, tpInfo,
+                               COLOR_THEME_PRIMARY1_INDEX);
     lv_obj_set_grid_cell(lbl2->getLvObj(), LV_GRID_ALIGN_STRETCH, 0, 5,
                          LV_GRID_ALIGN_CENTER, 0, 1);
 
@@ -237,6 +248,18 @@ class AnaCalibratedViewWindow : public AnaViewWindow
                           "TSI2CEvents: " + std::to_string(touchGT911hiccups));
     lv_obj_set_grid_cell(lbl2->getLvObj(), LV_GRID_ALIGN_STRETCH,
                          TSI2CEventsCol, 5, LV_GRID_ALIGN_CENTER, 0, 1);
+
+#if defined(TP_ST1633)
+    if (touchST1633Flag) {
+      line = newLine(grid);
+      auto lblRaw = new DynamicText(line, rect_t{}, [=]() {
+        return "ST1633 raw: " + std::to_string(touchST1633RawX) + " : " +
+               std::to_string(touchST1633RawY);
+      });
+      lv_obj_set_grid_cell(lblRaw->getLvObj(), LV_GRID_ALIGN_STRETCH, 0, 5,
+                           LV_GRID_ALIGN_CENTER, 0, 1);
+    }
+#endif
 #endif
 #endif  // defined(HARDWARE_TOUCH)
 

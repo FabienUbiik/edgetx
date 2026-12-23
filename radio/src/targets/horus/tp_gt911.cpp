@@ -523,10 +523,57 @@ bool I2C_GT911_SendConfig(uint8_t cfgVer)
   return bResult;
 }
 
+#if defined(TP_ST1633)
+bool touchST1633Flag = false;
+uint16_t touchST1633ResX = LCD_W;
+uint16_t touchST1633ResY = LCD_H;
+uint16_t touchST1633RawX = 0;
+uint16_t touchST1633RawY = 0;
+static uint32_t st1633LastPoll = 0;
+
+static bool I2C_ST1633_ReadRegister(uint8_t reg, uint8_t *buf, uint8_t len)
+{
+  if (stm32_i2c_master_tx(TOUCH_I2C_BUS, ST1633_I2C_ADDR, &reg, 1, 10) < 0)
+    return false;
+  if (stm32_i2c_master_rx(TOUCH_I2C_BUS, ST1633_I2C_ADDR, buf, len, 100) < 0)
+    return false;
+  return true;
+}
+
+static bool touchST1633Detect()
+{
+  uint8_t buf[3] = {0};
+
+  if (!I2C_ST1633_ReadRegister(ST1633_REG_XY_RES, buf, 3)) {
+    TRACE("ST1633 chip NOT FOUND");
+    return false;
+  }
+
+  uint16_t resX = ((buf[0] & 0x70u) << 4) | buf[1];
+  uint16_t resY = ((buf[0] & 0x07u) << 8) | buf[2];
+  if (resX == 0 || resY == 0) {
+    TRACE("ST1633 invalid resolution %u x %u", resX, resY);
+    return false;
+  }
+
+  touchST1633ResX = resX;
+  touchST1633ResY = resY;
+  touchST1633Flag = true;
+  TRACE("ST1633 chip detected, resolution %u x %u", resX, resY);
+  return true;
+}
+#endif
+
 void touchPanelDeInit(void)
 {
-  gpio_int_disable(TOUCH_INT_GPIO);
+#if defined(TP_ST1633)
+  if (!touchST1633Flag)
+#endif
+    gpio_int_disable(TOUCH_INT_GPIO);
   touchGT911Flag = false;
+#if defined(TP_ST1633)
+  touchST1633Flag = false;
+#endif
 }
 
 uint8_t tp_gt911_cfgVer = GT911_CFG_NUMBER;
@@ -534,6 +581,10 @@ uint8_t tp_gt911_cfgVer = GT911_CFG_NUMBER;
 bool touchPanelInit(void)
 {
   uint8_t tmp[4] = {0};
+
+#if defined(TP_ST1633)
+  if (touchST1633Flag) return true;
+#endif
 
   if (touchGT911Flag) {
     gpio_init_int(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_RISING, _gt911_exti_isr);
@@ -605,7 +656,12 @@ bool touchPanelInit(void)
       return true;
     }
     TRACE("GT911 chip NOT FOUND");
+#if defined(TP_ST1633)
+    // Fall back to Sitronix ST1633 (polled, no interrupt)
+    return touchST1633Detect();
+#else
     return false;
+#endif
   }
 }
 
@@ -648,9 +704,104 @@ static const char *event2str(uint8_t ev)
   extern bool IICReadStatusFlag;
 #endif
 
+// Shared touch state machine (single finger)
+static void touchStateUpdate(bool touched, uint16_t x, uint16_t y)
+{
+  uint32_t now = timersGetMsTick();
+
+  internalTouchState.deltaX = 0;
+  internalTouchState.deltaY = 0;
+  internalTouchState.tapCount = 0;
+
+  if (touched) {
+    if (internalTouchState.event == TE_NONE ||
+        internalTouchState.event == TE_UP ||
+        internalTouchState.event == TE_SLIDE_END) {
+      internalTouchState.event = TE_DOWN;
+      internalTouchState.startX = internalTouchState.x = x;
+      internalTouchState.startY = internalTouchState.y = y;
+      downTime = now;
+    } else {
+      internalTouchState.deltaX = x - internalTouchState.x;
+      internalTouchState.deltaY = y - internalTouchState.y;
+      if (internalTouchState.event == TE_SLIDE ||
+          abs(internalTouchState.deltaX) >= SLIDE_RANGE ||
+          abs(internalTouchState.deltaY) >= SLIDE_RANGE) {
+        internalTouchState.event = TE_SLIDE;
+        internalTouchState.x = x;
+        internalTouchState.y = y;
+      }
+    }
+  } else {
+    if (internalTouchState.event == TE_SLIDE) {
+      internalTouchState.event = TE_SLIDE_END;
+    } else if (internalTouchState.event == TE_DOWN) {
+      internalTouchState.event = TE_UP;
+      if (now - downTime <= GT911_TAP_TIME) {
+        if (now - tapTime > GT911_TAP_TIME)
+          tapCount = 1;
+        else
+          tapCount++;
+        internalTouchState.tapCount = tapCount;
+        tapTime = now;
+      }
+    } else {
+      internalTouchState.event = TE_NONE;
+    }
+  }
+}
+
+#if defined(TP_ST1633)
+static TouchState st1633Read()
+{
+  uint8_t buf[ST1633_MAX_FINGERS * 4] = {0};
+
+  if (!I2C_ST1633_ReadRegister(ST1633_REG_XY_COORD, buf, sizeof(buf))) {
+    touchGT911hiccups++;
+    return internalTouchState;
+  }
+
+  // Only the first finger is used. Layout per finger (4 bytes):
+  //   [0] bit7 valid | bits6:4 X[10:8] | bits2:0 Y[10:8]
+  //   [1] X[7:0]
+  //   [2] Y[7:0]
+  bool touched = (buf[0] & 0x80u) != 0;
+  uint16_t x = 0, y = 0;
+
+  if (touched) {
+    uint16_t rawX = ((buf[0] & 0x70u) << 4) | buf[1];
+    uint16_t rawY = ((buf[0] & 0x07u) << 8) | buf[2];
+    touchST1633RawX = rawX;
+    touchST1633RawY = rawY;
+
+    // Scale to screen from the resolution reported by the controller
+    uint32_t sx = ((uint32_t)rawX * LCD_W) / touchST1633ResX;
+    uint32_t sy = ((uint32_t)rawY * LCD_H) / touchST1633ResY;
+    if (sx > LCD_W - 1) sx = LCD_W - 1;
+    if (sy > LCD_H - 1) sy = LCD_H - 1;
+#if !defined(TOUCH_ST1633_NO_INVERT_X)
+    // X axis is mirrored on Jinming TX16 panels
+    sx = (LCD_W - 1) - sx;
+#endif
+    x = sx;
+    y = sy;
+  }
+
+  touchStateUpdate(touched, x, y);
+  return internalTouchState;
+}
+#endif
+
 struct TouchState touchPanelRead()
 {
   uint8_t state = 0;
+
+#if defined(TP_ST1633)
+  if (touchST1633Flag) {
+    st1633LastPoll = timersGetMsTick();
+    return st1633Read();
+  }
+#endif
 
   if (!touchEventOccured) return internalTouchState;
 #if defined(CSD203_SENSOR)
@@ -689,13 +840,10 @@ struct TouchState touchPanelRead()
     sleep_ms(1);
   } while (timersGetMsTick() - startReadStatus < GT911_TIMEOUT);
 
-  internalTouchState.deltaX = 0;
-  internalTouchState.deltaY = 0;
   TRACE("touch state = 0x%x", state);
   if (state & 0x80u) {
     uint8_t pointsCount = (state & 0x0Fu);
-    uint32_t now = timersGetMsTick();
-    internalTouchState.tapCount = 0;
+    bool touched = false;
 
     if (pointsCount > 0 && pointsCount <= GT911_MAX_TP) {
       if (!I2C_GT911_ReadRegister(GT911_READ_XY_REG + 1, touchData.data,
@@ -706,49 +854,17 @@ struct TouchState touchPanelRead()
         if (!I2C_ReInit()) TRACE("I2C B1 ReInit failed");
       #if defined(CSD203_SENSOR)
         IICReadStatusFlag=false;
-      #endif  
+      #endif
+        internalTouchState.deltaX = 0;
+        internalTouchState.deltaY = 0;
         return internalTouchState;
       }
-        
-      if (internalTouchState.event == TE_NONE ||
-          internalTouchState.event == TE_UP ||
-          internalTouchState.event == TE_SLIDE_END) {
-        internalTouchState.event = TE_DOWN;
-        internalTouchState.startX = internalTouchState.x =
-            touchData.points[0].x;
-        internalTouchState.startY = internalTouchState.y =
-            touchData.points[0].y;
-        downTime = now;
-      } else {
-        internalTouchState.deltaX =
-            touchData.points[0].x - internalTouchState.x;
-        internalTouchState.deltaY =
-            touchData.points[0].y - internalTouchState.y;
-        if (internalTouchState.event == TE_SLIDE ||
-            abs(internalTouchState.deltaX) >= SLIDE_RANGE ||
-            abs(internalTouchState.deltaY) >= SLIDE_RANGE) {
-          internalTouchState.event = TE_SLIDE;
-          internalTouchState.x = touchData.points[0].x;
-          internalTouchState.y = touchData.points[0].y;
-        }
-      }
-    } else {
-      if (internalTouchState.event == TE_SLIDE) {
-        internalTouchState.event = TE_SLIDE_END;
-      } else if (internalTouchState.event == TE_DOWN) {
-        internalTouchState.event = TE_UP;
-        if (now - downTime <= GT911_TAP_TIME) {
-          if (now - tapTime > GT911_TAP_TIME)
-            tapCount = 1;
-          else
-            tapCount++;
-          internalTouchState.tapCount = tapCount;
-          tapTime = now;
-        }
-      } else {
-        internalTouchState.event = TE_NONE;
-      }
+      touched = true;
     }
+    touchStateUpdate(touched, touchData.points[0].x, touchData.points[0].y);
+  } else {
+    internalTouchState.deltaX = 0;
+    internalTouchState.deltaY = 0;
   }
 
   uint8_t zero = 0;
@@ -765,6 +881,11 @@ struct TouchState touchPanelRead()
 
 bool touchPanelEventOccured()
 {
+#if defined(TP_ST1633)
+  // No usable interrupt: poll periodically
+  if (touchST1633Flag)
+    return (uint32_t)(timersGetMsTick() - st1633LastPoll) >= ST1633_POLL_MS;
+#endif
   return touchEventOccured;
 }
 
