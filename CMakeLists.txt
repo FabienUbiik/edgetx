@@ -16,7 +16,11 @@ if(DEFINED ENV{EDGETX_VERSION_TAG})
   set(VERSION_TAG "$ENV{EDGETX_VERSION_TAG}")
 else()
   if(DEFINED ENV{EDGETX_VERSION_PREFIX})
-    set(VERSION_PREFIX "$ENV{EDGETX_VERSION_PREFIX}-")
+    if("$ENV{EDGETX_VERSION_PREFIX}" STREQUAL "")
+      set(VERSION_PREFIX "") # explicitly empty: no prefix at all
+    else()
+      set(VERSION_PREFIX "$ENV{EDGETX_VERSION_PREFIX}-")
+    endif()
   else()
     set(VERSION_PREFIX "pre-") # Default prefix for when not tagged
   endif()
