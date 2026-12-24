@@ -122,6 +122,11 @@ const etx_module_port_t* modulePortFind(uint8_t module, uint8_t type,
 
 void modulePortSetPower(uint8_t module, uint8_t enabled);
 
+// Switch OFF a module that is no longer used (protocol, model or trainer
+// change). With EXTMODULE_PWR_ALWAYS_ON the external module stays powered:
+// use modulePortSetPower(module, false) when a real power cycle is needed.
+void modulePortReleasePower(uint8_t module);
+
 bool modulePortPowered(uint8_t module);
 
 // Init module port with params (driver & context stored locally)

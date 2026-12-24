@@ -205,7 +205,8 @@ void boardInit()
   pwrOn();
 
 #if defined(EXTMODULE_PWR_ALWAYS_ON) && defined(HARDWARE_EXTERNAL_MODULE)
-  // Supply battery power to the JR bay right after the power latch engages
+  // Supply battery power to the JR bay right after the power latch engages,
+  // it then stays on (see modulePortReleasePower())
   EXTERNAL_MODULE_ON();
 #endif
 
@@ -308,6 +309,11 @@ void boardOff()
 
   rtcDisableBackupReg();
   // RTC->BKP0R = SHUTDOWN_REQUEST;
+
+#if defined(EXTMODULE_PWR_ALWAYS_ON) && defined(HARDWARE_EXTERNAL_MODULE)
+  // USB may keep the radio supplied after pwrOff()
+  EXTERNAL_MODULE_OFF();
+#endif
 
   pwrOff();
 

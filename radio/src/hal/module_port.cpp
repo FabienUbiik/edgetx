@@ -196,6 +196,14 @@ void modulePortSetPower(uint8_t module, uint8_t enable)
   }
 }
 
+void modulePortReleasePower(uint8_t module)
+{
+#if defined(EXTMODULE_PWR_ALWAYS_ON)
+  if (module == EXTERNAL_MODULE) return;
+#endif
+  modulePortSetPower(module, false);
+}
+
 bool modulePortPowered(uint8_t module)
 {
   if (module >= _n_modules) return false;

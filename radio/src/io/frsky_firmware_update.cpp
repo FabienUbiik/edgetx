@@ -506,6 +506,9 @@ const char *FrskyDeviceFirmwareUpdate::flashFirmware(
 {
   pulsesStop();
 
+  // the boot loader needs a power cycle, pulsesStop() may leave the module ON
+  modulePortSetPower(module != SPORT_MODULE ? module : EXTERNAL_MODULE, false);
+
   // switch S.PORT power OFF if supported
   modulePortSetPower(SPORT_MODULE, false);
 

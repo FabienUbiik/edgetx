@@ -8,7 +8,7 @@ option(MULTIMODULE "DIY Multiprotocol TX Module (https://github.com/pascallanger
 option(GHOST "Ghost TX Module" ON)
 option(SPACEMOUSE "Support for SpaceMouse" OFF)
 option(MODULE_SIZE_STD "Standard size TX Module" ON)
-option(EXTMODULE_PWR_ALWAYS_ON "Power the JR bay (external module bay) from boot and ignore all power-off requests" OFF)
+option(EXTMODULE_PWR_ALWAYS_ON "Keep the JR bay powered from boot to shutdown" OFF)
 option(TOUCH_ST1633 "Sitronix ST1633 touch controller, when no GT911 is found" OFF)
 
 if(EXTMODULE_PWR_ALWAYS_ON)

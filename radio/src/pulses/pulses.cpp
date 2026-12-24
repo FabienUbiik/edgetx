@@ -96,6 +96,11 @@ TrainerPulsesData trainerPulsesData __DMA_NO_CACHE;
 
 void pulsesStart()
 {
+#if defined(EXTMODULE_PWR_ALWAYS_ON)
+  // Back ON after a power cycle (firmware update, passthrough)
+  modulePortSetPower(EXTERNAL_MODULE, true);
+#endif
+
   telemetryStart();
   mixerTaskStart();
 }
@@ -414,7 +419,7 @@ static void _deinit_module(uint8_t module)
   drv->deinit(ctx);
 
   // power OFF
-  modulePortSetPower(module, false);
+  modulePortReleasePower(module);
 
   // clear
   memset(mod, 0, sizeof(module_pulse_driver));

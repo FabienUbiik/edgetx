@@ -233,6 +233,6 @@ static void trainer_stop_module_sbus()
   sbusTrainerRelease();
 
   modulePortDeInit(sbus_trainer_mod_st);
-  modulePortSetPower(EXTERNAL_MODULE,false);
+  modulePortReleasePower(EXTERNAL_MODULE);
   sbus_trainer_mod_st = nullptr;
 }

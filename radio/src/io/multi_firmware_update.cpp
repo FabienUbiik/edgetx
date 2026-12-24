@@ -545,6 +545,9 @@ bool MultiDeviceFirmwareUpdate::flashFirmware(const char * filename, ProgressHan
   }
 #endif
 
+  // the boot loader needs a power cycle, pulsesStop() may leave the module ON
+  modulePortSetPower(module, false);
+
   // switch S.PORT power OFF if supported
   modulePortSetPower(SPORT_MODULE, false);
 

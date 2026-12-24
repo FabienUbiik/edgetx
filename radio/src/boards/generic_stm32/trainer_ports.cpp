@@ -130,7 +130,7 @@ void trainer_stop_module_cppm()
 {
 #if defined(HARDWARE_EXTERNAL_MODULE)
   trainer_stop();
-  modulePortSetPower(EXTERNAL_MODULE,false);
+  modulePortReleasePower(EXTERNAL_MODULE);
 #endif
 }
 
