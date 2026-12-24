@@ -66,6 +66,11 @@ static int _index_hook_fct(lua_State * L)
   TString* key;
 
   lua_lock(L);
+  if (!ttisshrstring(L->top - 1)) {  /* no symbol has such a key */
+    setnilvalue(L->top - 1);
+    lua_unlock(L);
+    return 1;
+  }
   key = tsvalue(L->top - 1);
   for(; *t; t++) {
     res = luaH_getstr((Table*)*t, key);

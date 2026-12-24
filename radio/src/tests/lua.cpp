@@ -432,4 +432,39 @@ TEST(Lua, setTelemetryValueUnits)
   allowNewSensors = false;
 }
 
+static std::string luaErrorOf(const char * str)
+{
+  luaExecStr("return 0");  // makes sure there is a state
+  if (luaL_dostring(lsScripts, str) == LUA_OK) return "";
+  std::string error = lua_tostring(lsScripts, -1);
+  lua_pop(lsScripts, 1);
+  return error;
+}
+
+TEST(Lua, builtInTablesAreReadOnly)
+{
+  // fields that exist: these tables are in flash
+  for (auto str : {"math.pi = 3", "string.format = nil", "bit32.band = 1",
+                   "lcd.clear = print", "io.open = 0",
+                   "rawset(math, 'pi', 3)", "local t = math; t.pi = 3"}) {
+    EXPECT_NE(luaErrorOf(str).find("readonly"), std::string::npos) << str;
+  }
+  // and new ones
+  EXPECT_NE(luaErrorOf("math.foo = 3").find("eadonly"), std::string::npos);
+
+  luaExecStr("assert(math.pi > 3.14 and math.foo == nil)");
+  luaExecStr("assert(string.format('%d', 5) == '5')");
+
+  // a script may still hide a built-in name with a global of its own
+  luaExecStr("local p = print; print = 5; assert(print == 5); print = nil; "
+             "assert(print == p)");
+}
+
+TEST(Lua, globalsWithOtherKeys)
+{
+  luaExecStr("assert(_ENV[1] == nil and _ENV[2.5] == nil)");
+  luaExecStr("assert(_ENV[true] == nil and _ENV[print] == nil)");
+  luaExecStr("assert(_ENV[string.rep('x', 100)] == nil)");
+}
+
 #endif   // #if defined(LUA)
