@@ -31,7 +31,11 @@
 #endif
 
 #if !defined(DEBUG)
+#if defined(COLORLCD)
+#define MIXER_STACK_SIZE       512
+#else
 #define MIXER_STACK_SIZE       400
+#endif
 #if FF_FS_EXFAT
 #define AUDIO_STACK_SIZE       512
 #else

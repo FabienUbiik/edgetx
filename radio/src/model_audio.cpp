@@ -26,15 +26,27 @@
 
 static const char* const _suffixes[] = {"-off", "-on"};
 
-char* getModelAudioPath(char* path, bool trailingSlash)
+// The sounds folder of the model has '_' in place of the spaces of its name
+static bool _underscores = false;
+
+static char* strAppendModelAudioPath(char* path, bool underscores)
 {
   strcpy(path, SOUNDS_PATH "/");
   strncpy(path + SOUNDS_PATH_LNG_OFS, currentLanguagePack->id, 2);
-  char* buf = strcat_currentmodelname(path + sizeof(SOUNDS_PATH), ' ');
+  return strcat_currentmodelname(path + sizeof(SOUNDS_PATH),
+                                 underscores ? ' ' : 0);
+}
 
-  if (!isFileAvailable(path)) {
-    buf = strcat_currentmodelname(path + sizeof(SOUNDS_PATH), 0);
-  }
+void findModelAudioFolder()
+{
+  char path[AUDIO_FILENAME_MAXLEN + 1];
+  strAppendModelAudioPath(path, true);
+  _underscores = isFileAvailable(path);
+}
+
+char* getModelAudioPath(char* path, bool trailingSlash)
+{
+  char* buf = strAppendModelAudioPath(path, _underscores);
 
   if (trailingSlash)
     *buf++ = '/';

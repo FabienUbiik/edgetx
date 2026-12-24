@@ -19,9 +19,12 @@
  * GNU General Public License for more details.
  */
 
+#include <filesystem>
+
 #include "model_audio.h"
 
 #include "gtests.h"
+#include "location.h"
 
 TEST(ModelAudio, flightModes)
 {
@@ -99,4 +102,41 @@ TEST(ModelAudio, logicalSwitches)
   EXPECT_FALSE(matchLogicalSwitchAudioFile("1L20", idx, event));
   EXPECT_FALSE(matchLogicalSwitchAudioFile("l24", idx, event));
   EXPECT_FALSE(matchLogicalSwitchAudioFile("l24-o.wav", idx, event));
+}
+
+TEST(ModelAudio, folderIsLookedUpOnlyOnce)
+{
+  namespace fs = std::filesystem;
+  auto root = fs::temp_directory_path() / "edgetx-gtest-model-audio";
+  auto sounds = root / "SOUNDS" / "en";
+  std::error_code ec;
+  fs::remove_all(root, ec);
+  fs::create_directories(sounds / "My model", ec);
+  simuFatfsSetPaths(root.string().c_str(), nullptr);
+
+  MODEL_RESET();
+#if defined(STORAGE_MODELSLIST)
+  strncpy(g_model.header.name, "My model", LEN_MODEL_NAME);
+#else
+  strncpy(modelHeaders[g_eeGeneral.currModel].name, "My model", LEN_MODEL_NAME);
+#endif
+
+  char path[AUDIO_FILENAME_MAXLEN + 1];
+  findModelAudioFolder();
+  getLogicalSwitchAudioFile(path, 0, 1);
+  EXPECT_STREQ("/SOUNDS/en/My model/L1-on.wav", path);
+
+  // The folder with underscores comes first, but only after a new look up
+  fs::create_directories(sounds / "My_model", ec);
+  getLogicalSwitchAudioFile(path, 0, 1);
+  EXPECT_STREQ("/SOUNDS/en/My model/L1-on.wav", path);
+  findModelAudioFolder();
+  getLogicalSwitchAudioFile(path, 0, 1);
+  EXPECT_STREQ("/SOUNDS/en/My_model/L1-on.wav", path);
+  getModelAudioPath(path, false);
+  EXPECT_STREQ("/SOUNDS/en/My_model", path);
+
+  simuFatfsSetPaths(TESTS_PATH, nullptr);
+  fs::remove_all(root, ec);
+  findModelAudioFolder();
 }
