@@ -25,14 +25,8 @@
 #include "definitions.h"
 
 #if defined(TP_ST1633)
-#define HAS_TOUCH_PANEL()     (touchGT911Flag == true || touchST1633Flag == true)
-
-// Sitronix ST1633 fallback (e.g. Jinming TX16)
-extern bool touchST1633Flag;
-extern uint16_t touchST1633ResX;     // resolution reported by controller
-extern uint16_t touchST1633ResY;
-extern uint16_t touchST1633RawX;     // last raw coordinates
-extern uint16_t touchST1633RawY;
+#include "tp_st1633.h"
+#define HAS_TOUCH_PANEL()     (touchGT911Flag || touchST1633Flag)
 #else
 #define HAS_TOUCH_PANEL()     (touchGT911Flag == true)
 #endif
@@ -52,14 +46,6 @@ struct TouchState getInternalTouchState();
 #define GT911_TAP_TIME          250 // 250 ms
 
 #define GT911_MAX_TP            5
-
-// ST1633 (register map follows the Linux sitronix st1232/st1633 driver)
-#define ST1633_I2C_ADDR         0x55
-#define ST1633_REG_STATUS       0x01
-#define ST1633_REG_XY_RES       0x04
-#define ST1633_REG_XY_COORD     0x12
-#define ST1633_MAX_FINGERS      5
-#define ST1633_POLL_MS          10
 
 #define GT911_CFG_NUMBER        0x6D
 
