@@ -1,0 +1,92 @@
+# Tests and builds the TL-850 firmware: the TX16S target with the options of
+# tools/build-tx16s-tl.sh. The other radios are built by the GitHub workflows
+# of EdgeTX, which GitLab does not run.
+#
+# The jobs have no tag: they run on the shared runners of GitLab, which can
+# download the public image.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # one pipeline per change, not a second one for the branch
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+default:
+  image: ghcr.io/edgetx/edgetx-dev:2.12
+  interruptible: true
+  before_script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    # without a number, make would start all the compilers at once
+    - export CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)"
+
+variables:
+  GIT_SUBMODULE_STRATEGY: normal
+  FLAVOR: tx16s
+  # Keep in step with tools/build-tx16s-tl.sh
+  EXTRA_OPTIONS: "-DEXTMODULE_PWR_ALWAYS_ON=ON -DTOUCH_ST1633=ON"
+
+stages: [build]
+
+.on_change:
+  stage: build
+  rules:
+    - changes:
+        - .gitlab-ci.yml
+        - .gitmodules
+        - CMakeLists.txt
+        - cmake/**/*
+        - radio/**/*
+        - tools/*.sh
+
+# Debug firmware, simulator library and unit tests
+Test:TX16S:
+  extends: .on_change
+  timeout: 2h
+  script:
+    - ./tools/commit-tests.sh
+
+# Release firmware, and how much of each memory it uses
+Build:TX16S:
+  extends: .on_change
+  script:
+    - ./tools/build-gh.sh
+    - |
+      for def in EXTMODULE_PWR_ALWAYS_ON TP_ST1633; do
+        if ! grep -rq --include=flags.make --include=build.ninja -e "-D$def" build/arm-none-eabi; then
+          echo "ERROR: $def not found in build flags" >&2
+          exit 1
+        fi
+        echo "OK: $def active"
+      done
+    # the regions of radio/src/boards/generic_stm32/linker/stm32f429_sdram
+    - |
+      arm-none-eabi-size -A -d build/arm-none-eabi/firmware.elf > sections.txt
+      awk '
+        function region(i, name, start, kb) { n[i] = name; s[i] = start; k[i] = kb }
+        BEGIN {
+          region(1, "Flash", 134217728, 2048)
+          region(2, "CCM", 268435456, 64)
+          region(3, "RAM", 536870912, 192)
+          region(4, "SDRAM", 3489660928, 8192)
+        }
+        $2 > 0 && $3 > 0 {
+          for (i = 1; i <= 4; i++)
+            if ($3 >= s[i] && $3 < s[i] + k[i] * 1024) u[i] += $2
+          if ($1 == ".data") u[1] += $2  # its first values are in the flash
+        }
+        END {
+          printf "%-6s %9s %9s %9s %7s\n", "", "used", "size", "free", ""
+          for (i = 1; i <= 4; i++)
+            printf "%-6s %9.0f %9.0f %9.0f %6.1f%%\n", n[i], u[i], k[i] * 1024, k[i] * 1024 - u[i], 100 * u[i] / (k[i] * 1024)
+        }' sections.txt | tee memory.txt
+  artifacts:
+    name: "tx16s-tl-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - tx16s-*.bin
+      - tx16s-*.uf2
+      - memory.txt
+      - sections.txt
+      - build/arm-none-eabi/firmware.map
+    expire_in: 2 weeks
