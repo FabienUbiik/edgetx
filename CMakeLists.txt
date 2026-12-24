@@ -5,6 +5,7 @@ project(EdgeTX)
 set(VERSION_MAJOR "2")
 set(VERSION_MINOR "12")
 set(VERSION_REVISION "6")
+set(VERSION_TL "1") # TL build of this EdgeTX version: bump for every release
 set(CODENAME "Queen Anne's Revenge")
 string(TIMESTAMP BUILD_YEAR "%Y")
 
@@ -16,18 +17,14 @@ if(DEFINED ENV{EDGETX_VERSION_TAG})
   set(VERSION_TAG "$ENV{EDGETX_VERSION_TAG}")
 else()
   if(DEFINED ENV{EDGETX_VERSION_PREFIX})
-    if("$ENV{EDGETX_VERSION_PREFIX}" STREQUAL "")
-      set(VERSION_PREFIX "") # explicitly empty: no prefix at all
-    else()
-      set(VERSION_PREFIX "$ENV{EDGETX_VERSION_PREFIX}-")
-    endif()
+    set(VERSION_PREFIX "$ENV{EDGETX_VERSION_PREFIX}-")
   else()
-    set(VERSION_PREFIX "pre-") # Default prefix for when not tagged
+    set(VERSION_PREFIX "") # TL builds: no "pre-" (<version>-TL<n>)
   endif()
   if(DEFINED ENV{EDGETX_VERSION_SUFFIX})
     set(VERSION_SUFFIX "-$ENV{EDGETX_VERSION_SUFFIX}")
   else()
-    set(VERSION_SUFFIX "-selfbuild") # Default suffix for when not in automated build environments
+    set(VERSION_SUFFIX "-TL${VERSION_TL}")
   endif()
 endif()
 
