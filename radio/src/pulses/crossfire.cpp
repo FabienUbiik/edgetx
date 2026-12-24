@@ -253,19 +253,22 @@ static bool _validHdr(uint8_t* buf)
 static uint8_t* _processFrames(void* ctx, uint8_t* buf, uint8_t& len)
 {
   uint8_t* p_buf = buf;
-  while (len >= MIN_FRAME_LEN) {
+  while (true) {
 
-    if (!_validHdr(p_buf)) {
+    // The other frames of a burst are good even if there is a stray byte
+    // before or between them
+    if (len > 0 && !_validHdr(p_buf)) {
       TRACE("[XF] skipping invalid start bytes");
       do { p_buf++; len--; } while(len > 0 && !_validHdr(p_buf));
-      if (len < MIN_FRAME_LEN) break;
     }
+    if (len < MIN_FRAME_LEN) break;
 
     uint32_t pkt_len = p_buf[1] + 2;
     if (!_lenIsSane(pkt_len)) {
       TRACE("[XF] pkt len error (%d)", pkt_len);
-      len = 0;
-      break;
+      p_buf++;
+      len--;
+      continue;
     }
 
     if (pkt_len > (uint32_t)len) {
@@ -302,20 +305,6 @@ static void crossfireProcessFrame(void* ctx, uint8_t* frame, uint8_t frame_len,
   uint8_t& len = *p_len;
 
   if (len == 0) {
-    if (frame_len == 0) return;
-
-    if (!_validHdr(frame)) {
-      TRACE("[XF] invalid frame start");
-      return;
-    }
-
-    if (frame_len < MIN_FRAME_LEN) {
-      // Too short to process, but valid header: save for reassembly
-      memcpy(buf, frame, frame_len);
-      len = frame_len;
-      return;
-    }
-
     // process frames directly out of RX buffer
     uint8_t* p_buf = _processFrames(ctx, frame, frame_len);
     if (frame_len > 0) {

@@ -86,6 +86,9 @@ struct etx_proto_driver_t;
 // processing for that module.
 void telemetryFrameTrigger_ISR(uint8_t module, const etx_proto_driver_t* drv);
 
+// Read and process all the frames received so far (timer task)
+void telemetryReadFrames(uint8_t module, const etx_proto_driver_t* drv);
+
 #define TELEMETRY_AVERAGE_COUNT        3
 
 enum {
@@ -234,7 +237,12 @@ extern OutputTelemetryBuffer outputTelemetryBuffer __DMA_NO_CACHE;
 
 #if defined(LUA)
 #include "fifo.h"
+#if defined(COLORLCD)
+// 8 full frames: a widget reads its queue only when it is drawn
+#define LUA_TELEMETRY_INPUT_FIFO_SIZE  512
+#else
 #define LUA_TELEMETRY_INPUT_FIFO_SIZE  256
+#endif
 typedef Fifo<uint8_t, LUA_TELEMETRY_INPUT_FIFO_SIZE> TelemetryQueue;
 extern TelemetryQueue* luaInputTelemetryFifo;
 

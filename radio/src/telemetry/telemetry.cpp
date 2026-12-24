@@ -205,14 +205,8 @@ void telemetryStop()
 
 static volatile bool _poll_frame_queued[NUM_MODULES] = {false};
 
-static void _poll_frame(void *pvParameter1, uint32_t ulParameter2)
+void telemetryReadFrames(uint8_t module, const etx_proto_driver_t* drv)
 {
-  _telemetryIsPolling = true;
-
-  auto drv = (const etx_proto_driver_t*)pvParameter1;
-  auto module = (uint8_t)ulParameter2;
-  _poll_frame_queued[module] = false;
-
   auto mod = pulsesGetModuleDriver(module);
   if (!mod || !mod->drv || !mod->ctx || (drv != mod->drv))
     return;
@@ -226,21 +220,32 @@ static void _poll_frame(void *pvParameter1, uint32_t ulParameter2)
     return;
 
   uint8_t frame[TELEMETRY_RX_PACKET_SIZE];
+  uint8_t* rxBuffer = getTelemetryRxBuffer(module);
+  uint8_t& rxBufferCount = getTelemetryRxBufferCount(module);
 
-  int frame_len = serial_drv->copyRxBuffer(serial_ctx, frame, TELEMETRY_RX_PACKET_SIZE);
-  if (frame_len > 0) {
-
+  // Read all that is waiting: there is no other trigger before the next frames.
+  // Each part has to fit after the incomplete frame which rxBuffer may hold.
+  int frame_len;
+  while ((frame_len = serial_drv->copyRxBuffer(
+              serial_ctx, frame, sizeof(frame) - rxBufferCount)) > 0) {
     LOG_TELEMETRY_WRITE_START();
     for (int i = 0; i < frame_len; i++) {
       telemetryMirrorSend(frame[i]);
       LOG_TELEMETRY_WRITE_BYTE(frame[i]);
     }
 
-    uint8_t* rxBuffer = getTelemetryRxBuffer(module);
-    uint8_t& rxBufferCount = getTelemetryRxBufferCount(module);
     drv->processFrame(ctx, frame, frame_len, rxBuffer, &rxBufferCount);
   }
+}
 
+static void _poll_frame(void *pvParameter1, uint32_t ulParameter2)
+{
+  auto drv = (const etx_proto_driver_t*)pvParameter1;
+  auto module = (uint8_t)ulParameter2;
+
+  _telemetryIsPolling = true;
+  _poll_frame_queued[module] = false;
+  telemetryReadFrames(module, drv);
   _telemetryIsPolling = false;
 }
 

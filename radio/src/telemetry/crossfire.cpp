@@ -397,7 +397,9 @@ void processCrossfireTelemetryFrame(uint8_t module, uint8_t* rxBuffer,
 
 #if defined(LUA)
     default:
-      if (id == DEVICE_INFO_ID && rxBuffer[4]== MODULE_ADDRESS) {
+      // 18 bytes besides the name, which has at least its final zero
+      if (id == DEVICE_INFO_ID && rxBuffer[4] == MODULE_ADDRESS &&
+          crsfPayloadLen > 18) {
         uint8_t nameSize = rxBuffer[1] - 18;
         strncpy((char *)&crossfireModuleStatus[module].name, (const char *)&rxBuffer[5], CRSF_NAME_MAXSIZE);
         crossfireModuleStatus[module].name[CRSF_NAME_MAXSIZE -1] = 0; // For some reason, GH din't like strlcpy
