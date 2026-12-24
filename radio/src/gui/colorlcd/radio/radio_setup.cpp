@@ -50,16 +50,20 @@ class DateNumberEdit : public NumberEdit
   DateNumberEdit(Window* parent, const rect_t& rect, int vmin, int vmax,
                  std::function<int()> getValue,
                  std::function<void(int)> setValue) :
-      NumberEdit(parent, rect, vmin, vmax,
-                [=]() {
-                  if (isEditing) return editValue;
-                  return getValue();
-                },
+      NumberEdit(parent, rect, vmin, vmax, nullptr,
                 [=](int newValue) {
                   if (isEditing)
                     editValue = newValue;
                 })
   {
+    // Not in the base class constructor, which would call it before the members
+    // are set
+    setGetValueHandler([=]() {
+      if (isEditing) return editValue;
+      return getValue();
+    });
+    update();
+
     setOnEditStartHandler([=]() {
       isEditing = true;
       editValue = getValue();
@@ -71,7 +75,7 @@ class DateNumberEdit : public NumberEdit
   }
 
  protected:
-  int editValue;
+  int editValue = 0;
   bool isEditing = false;
 
   void checkEvents() override

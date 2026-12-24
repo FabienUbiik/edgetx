@@ -579,13 +579,14 @@ class ModuleSubTypeChoice : public Choice
  public:
   ModuleSubTypeChoice(Window* parent, uint8_t moduleIdx) :
       Choice(parent, rect_t{}, 0, 0,
-            [=]() { return getSubTypeValue(); },
+            [=]() { return getSubTypeValue(moduleIdx); },
             [=](int32_t newValue) { setSubTypeValue(newValue); }),
       moduleIdx(moduleIdx)
   {
   }
 
-  int getSubTypeValue()
+  // Called while the base class is built, before the members are set
+  static int getSubTypeValue(uint8_t moduleIdx)
   {
     if (isModuleXJT(moduleIdx) || isModuleDSM2(moduleIdx) ||
         isModuleR9MNonAccess(moduleIdx) || isModuleSBUS(moduleIdx)

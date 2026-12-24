@@ -108,7 +108,7 @@ void ButtonMatrix::initBtnMap(uint8_t cols, uint8_t btns)
 {
   deallocate();
 
-  uint8_t rows = ((btns - 1) / cols) + 1;
+  uint8_t rows = (btns > 0) ? ((btns - 1) / cols) + 1 : 1;
   if (rows == 1) cols = btns;
   txt_cnt = (cols + 1) * rows;
   btn_cnt = btns;

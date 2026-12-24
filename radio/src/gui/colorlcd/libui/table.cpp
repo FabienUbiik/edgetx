@@ -182,6 +182,15 @@ TableField::TableField(Window* parent, const rect_t& rect) :
 
 void TableField::setRowCount(uint16_t rows)
 {
+  // LVGL reads all the cells it removes: create those that were never set
+  auto table = (lv_table_t*)lvobj;
+  for (uint32_t cell = rows * table->col_cnt;
+       cell < (uint32_t)table->row_cnt * table->col_cnt; cell += 1) {
+    if (table->cell_data[cell] == nullptr)
+      lv_table_set_cell_value(lvobj, cell / table->col_cnt,
+                              cell % table->col_cnt, "");
+  }
+
   lv_table_set_row_cnt(lvobj, rows);
 }
 

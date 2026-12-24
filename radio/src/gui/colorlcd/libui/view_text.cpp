@@ -152,7 +152,7 @@ class TextViewer
     const char* ext =
         getFileExtension(name.c_str(), 0, 0, &nameLength, &extLength);
 
-    openFromEnd = !strcmp(ext, LOGS_EXT);
+    openFromEnd = ext && !strcmp(ext, LOGS_EXT);
   }
 
   bool openFile()
@@ -170,7 +170,7 @@ class TextViewer
       fileLength = int(info.fsize);
       bufSize = std::min(fileLength, maxTxtBuffSize) + 1;
 
-      buffer = (char*)malloc(bufSize);
+      buffer = (char*)malloc(bufSize + 1);  // + 1 for the terminating zero
       if (buffer) {
         offset = std::max(int(openFromEnd ? int(info.fsize) - bufSize + 1 : 0), 0);
         if (sdReadTextFileBlock(bufSize, offset) == FR_OK) {
@@ -231,7 +231,7 @@ class TextViewer
             }
             escape = 0;
 
-            if (c == 0xA && *(ptr - 1) == 0xD) {
+            if (c == 0xA && ptr > buffer && *(ptr - 1) == 0xD) {
               *(ptr - 1) = '\n';
               continue;
             }
