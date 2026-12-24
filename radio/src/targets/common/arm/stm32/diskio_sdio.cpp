@@ -354,6 +354,17 @@ static DSTATUS sdio_initialize(BYTE lun)
 #endif
 static uint8_t scratch[SCRATCH_SECTORS * BLOCK_SIZE] __DMA;
 
+// The STM32F4 reads straight into SDRAM (the disk cache relies on it), so its
+// unaligned reads, mostly of images, can use a larger buffer there: one command
+// for 16 sectors instead of 16.
+#if defined(STM32F4) && defined(SDRAM) && !defined(BOOT)
+#define READ_SCRATCH_SECTORS 16
+static uint8_t readScratch[READ_SCRATCH_SECTORS * BLOCK_SIZE] __SDRAM;
+#else
+#define READ_SCRATCH_SECTORS SCRATCH_SECTORS
+#define readScratch scratch
+#endif
+
 typedef enum
 {
   SD_TRANSFER_OK  = 0,
@@ -411,6 +422,15 @@ static DSTATUS sdio_status(BYTE lun)
   return stat;
 }
 
+// The HAL can report an error, or nothing at all, with the transfer still
+// running: stop it, or it would go on writing into the caller's buffer and the
+// HAL would refuse the next one.
+static void _abort_read()
+{
+  if (sdio.State != HAL_SD_STATE_READY) HAL_SD_Abort(&sdio);
+}
+
+// Returns RES_NOTRDY after a timeout, RES_ERROR after any other error
 static DRESULT _read_dma(BYTE* buff, DWORD sector, UINT count)
 {
   ReadStatus = 0;
@@ -430,17 +450,30 @@ static DRESULT _read_dma(BYTE* buff, DWORD sector, UINT count)
 
   if (ReadStatus == 0) {
     TRACE("SD read timeout (s:%u c:%u)", sector, (uint32_t)count);
-    return RES_ERROR;
+    _abort_read();
+    return RES_NOTRDY;
   }
 
   if (ReadStatus == 2) {
     TRACE("SD read DMA error (s:%u c:%u)", sector, (uint32_t)count);
+    _abort_read();
     ReadStatus = 0;
     return RES_ERROR;
   }
 
   ReadStatus = 0;
   return RES_OK;
+}
+
+// Tries a second time after an error, such as a bad CRC. Not after a timeout:
+// the card is gone or stuck, and each try blocks for SD_TIMEOUT.
+static DRESULT _read_blocks(BYTE* buff, DWORD sector, UINT count)
+{
+  DRESULT res = _read_dma(buff, sector, count);
+  if (res == RES_ERROR && sdio_check_card_state_with_timeout(SD_TIMEOUT) == 0) {
+    res = _read_dma(buff, sector, count);
+  }
+  return res;
 }
 
 static DRESULT sdio_read(BYTE lun, BYTE * buff, DWORD sector, UINT count)
@@ -453,18 +486,22 @@ static DRESULT sdio_read(BYTE lun, BYTE * buff, DWORD sector, UINT count)
 
   if (!_IS_DMA_BUFFER(buff) || !_IS_ALIGNED(buff)) {
     while (count) {
-      UINT chunk = (count > SCRATCH_SECTORS) ? SCRATCH_SECTORS : count;
-      res = _read_dma(scratch, sector, chunk);
+      UINT chunk = (count > READ_SCRATCH_SECTORS) ? READ_SCRATCH_SECTORS : count;
+      res = _read_blocks(readScratch, sector, chunk);
       if (res != RES_OK) break;
-      memcpy(buff, scratch, chunk * BLOCK_SIZE);
+      memcpy(buff, readScratch, chunk * BLOCK_SIZE);
       buff   += chunk * BLOCK_SIZE;
       sector += chunk;
       count  -= chunk;
+
+      if (sdio_check_card_state_with_timeout(SD_TIMEOUT) < 0) {
+        return RES_ERROR;
+      }
     }
     return res;
   }
 
-  res = _read_dma(buff, sector, count);
+  res = _read_blocks(buff, sector, count);
   if (res != RES_OK) return res;
 
   if (sdio_check_card_state_with_timeout(SD_TIMEOUT) < 0) {
@@ -616,6 +653,8 @@ const diskio_driver_t sdio_diskio_driver = {
 extern "C" void HAL_SD_ErrorCallback(SD_HandleTypeDef *hsd)
 {
   UNUSED(hsd);
+  // Reads and writes share this callback, and only one of them is waiting
+  ReadStatus = 2;
   WriteStatus = 2;
 }
 
