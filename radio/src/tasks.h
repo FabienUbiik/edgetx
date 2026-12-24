@@ -25,7 +25,8 @@
 
 // stack sizes should be in multiples of 8 for better alignment
 #if defined (COLORLCD)
-  #define MENUS_STACK_SIZE     (8 * 1024)
+  // 28 KB: 4 KB more are used as fast memory by lua/widgets_allocator.cpp
+  #define MENUS_STACK_SIZE     (7 * 1024)
 #else
   #define MENUS_STACK_SIZE     2000
 #endif

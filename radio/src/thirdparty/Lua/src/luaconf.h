@@ -193,6 +193,9 @@
 
 #define LUA_EXTRASPACE	(sizeof(void *)) // raw memory area associated with a Lua state
 #define LUAI_MAXSTACK   12000            // Maximum Lua stack size
+#if defined(COLORLCD)
+#define LUAI_FASTSTACK  500              // Stack slots kept in fast memory (lua/widgets_allocator.cpp)
+#endif
 #define LUA_IDSIZE	60               // Maximum size for the description of the source
 
 #define LUAL_BUFFERSIZE	256              // EdgeTX setting because of stack limits

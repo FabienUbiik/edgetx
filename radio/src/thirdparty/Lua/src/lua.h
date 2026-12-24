@@ -73,6 +73,13 @@ typedef struct lua_State lua_State;
 
 #define LUA_NUMTAGS		9
 
+/*
+** EdgeTX: blocks which are not objects, but which the allocator can tell from
+** the others: like the types above, 'osize' has the kind of a new block
+*/
+#define LUA_BLOCKCALLINFO	0x100
+#define LUA_BLOCKSTACK		0x101
+
 
 
 /* minimum Lua stack available to a C function */

@@ -196,6 +196,10 @@ void luaD_growstack (lua_State *L, int n) {
     int needed = cast_int(L->top - L->stack) + n + EXTRA_STACK;
     int newsize = 2 * size;
     if (newsize > LUAI_MAXSTACK) newsize = LUAI_MAXSTACK;
+#if defined(LUAI_FASTSTACK)
+    if (newsize > LUAI_FASTSTACK && needed <= LUAI_FASTSTACK)
+      newsize = LUAI_FASTSTACK;  /* do not leave the fast memory for nothing */
+#endif
     if (newsize < needed) newsize = needed;
     if (newsize > LUAI_MAXSTACK) {  /* stack overflow? */
       luaD_reallocstack(L, ERRORSTACKSIZE);

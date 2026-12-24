@@ -608,4 +608,80 @@ TEST(Lua, nestedSyntaxStopsBeforeStackOverflow)
   luaExecStr("enough = nil");
 }
 
+#if defined(COLORLCD)
+#include "lua/widgets_allocator.h"
+
+static void useWidgetsState(lua_State* L)
+{
+  ASSERT_NE(L, nullptr);
+  luaL_openlibs(L);
+  // The value stack and the call records outgrow the fast memory, then shrink
+  int result = luaL_dostring(L,
+      "local function depth(n) if n == 0 then return 0 end "
+      "  local a, b, c = n, n + 1, n + 2 "
+      "  return 1 + depth(n - 1) + (a + b + c) * 0 end "
+      "for _, n in ipairs({5, 30, 31, 32, 33, 60, 120, 700, 3, 90, 2, 1500}) do "
+      "  assert(depth(n) == n) "
+      "  collectgarbage() "
+      "  assert(depth(n) == n) "
+      "end "
+      "assert(not pcall(function() "
+      "  local function f() return 1 + f() end f() end)) "
+      "collectgarbage() "
+      "f = depth "
+      "return depth(200)");
+  EXPECT_EQ(result, LUA_OK) << lua_tostring(L, -1);
+  EXPECT_EQ(lua_tointeger(L, -1), 200);
+  lua_settop(L, 0);
+
+  // Coroutines have their own stack and call records
+  lua_State* threads[40];
+  ASSERT_TRUE(lua_checkstack(L, 40));
+  for (auto& thread : threads) thread = lua_newthread(L);
+  for (int n = 1; n < 60; n += 7) {
+    for (auto thread : threads) {
+      lua_getglobal(thread, "f");
+      lua_pushinteger(thread, n);
+      ASSERT_EQ(lua_pcall(thread, 1, 1, 0), LUA_OK);
+      EXPECT_EQ(lua_tointeger(thread, -1), n);
+      lua_settop(thread, 0);
+    }
+    lua_gc(L, LUA_GCCOLLECT, 0);
+  }
+  lua_settop(L, 0);
+  lua_gc(L, LUA_GCCOLLECT, 0);
+}
+
+TEST(Lua, widgetsAllocator)
+{
+  void* firstRecord = luaWidgetsAlloc(nullptr, nullptr, LUA_BLOCKCALLINFO,
+                                      sizeof(CallInfo));
+  luaWidgetsAlloc(nullptr, firstRecord, sizeof(CallInfo), 0);
+
+  lua_State* first = lua_newstate(luaWidgetsAlloc, nullptr);
+  useWidgetsState(first);
+
+  // while the fast memory is taken, another state runs from the heap
+  lua_State* second = lua_newstate(luaWidgetsAlloc, nullptr);
+  EXPECT_NE(first, second);
+  useWidgetsState(second);
+  useWidgetsState(first);
+  lua_close(second);
+  useWidgetsState(first);
+  lua_close(first);
+
+  // all of it is free again
+  void* record = luaWidgetsAlloc(nullptr, nullptr, LUA_BLOCKCALLINFO,
+                                 sizeof(CallInfo));
+  EXPECT_EQ(record, firstRecord);
+  luaWidgetsAlloc(nullptr, record, sizeof(CallInfo), 0);
+  for (int i = 0; i < 3; i += 1) {
+    lua_State* next = lua_newstate(luaWidgetsAlloc, nullptr);
+    EXPECT_EQ(first, next);
+    useWidgetsState(next);
+    lua_close(next);
+  }
+}
+#endif
+
 #endif   // #if defined(LUA)
