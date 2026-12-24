@@ -227,6 +227,27 @@ void LuaWidget::redraw_cb(lv_event_t* e)
   }
 }
 
+// LVGL asks which widget covers the area to redraw, and draws nothing below it.
+// Only a widget that says so (fullscreenOpaque) covers its area: others may rely
+// on the background showing through.
+void LuaWidget::cover_check_cb(lv_event_t* e)
+{
+  lv_obj_t* target = lv_event_get_target(e);
+  auto widget = (LuaWidget*)lv_obj_get_user_data(target);
+  auto info = (lv_cover_check_info_t*)lv_event_get_param(e);
+
+  // refresh() does not fill the screen without a script to run
+  if (!widget || !widget->fullscreen || widget->scriptDisabled || !lsWidgets)
+    return;
+
+  lv_area_t coords;
+  lv_obj_get_coords(target, &coords);
+  if (info->res != LV_COVER_RES_MASKED &&
+      _lv_area_is_in(info->area, &coords, 0)) {
+    info->res = LV_COVER_RES_COVER;
+  }
+}
+
 LuaWidget::LuaWidget(const WidgetFactory* factory, Window* parent,
                      const rect_t& rect, int screenNum, int zoneNum,
                      int zoneRectDataRef, int optionsDataRef,
@@ -261,6 +282,11 @@ LuaWidget::LuaWidget(const WidgetFactory* factory, Window* parent,
   } else {
     lv_obj_add_event_cb(lvobj, LuaWidget::redraw_cb, LV_EVENT_DRAW_MAIN,
                         nullptr);
+    if (luaFactory()->isFullscreenOpaque() &&
+        luaFactory()->refreshFunction != LUA_REFNIL) {
+      lv_obj_add_event_cb(lvobj, LuaWidget::cover_check_cb,
+                          LV_EVENT_COVER_CHECK, nullptr);
+    }
   }
 }
 

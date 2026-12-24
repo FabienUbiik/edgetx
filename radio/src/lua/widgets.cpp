@@ -119,6 +119,7 @@ void luaLoadWidgetCallback(const char* filename)
   int optionDefinitionsReference = LUA_REFNIL, createFunction = LUA_REFNIL, updateFunction = LUA_REFNIL,
       refreshFunction = LUA_REFNIL, backgroundFunction = LUA_REFNIL, translateFunction = LUA_REFNIL;
   bool lvglLayout = false;
+  bool fullscreenOpaque = false;
 
   luaL_checktype(lsWidgets, -1, LUA_TTABLE);
 
@@ -154,6 +155,11 @@ void luaLoadWidgetCallback(const char* filename)
     else if (!strcasecmp(key, "useLvgl")) {
       lvglLayout = lua_toboolean(lsWidgets, -1);
     }
+    // Promises that in full screen each refresh() paints every pixel. Nothing
+    // below is drawn then: what refresh() leaves out shows an older picture.
+    else if (!strcasecmp(key, "fullscreenOpaque")) {
+      fullscreenOpaque = lua_toboolean(lsWidgets, -1);
+    }
   }
 
   if (name && createFunction != LUA_REFNIL) {
@@ -161,7 +167,7 @@ void luaLoadWidgetCallback(const char* filename)
     if (options) {
       new LuaWidgetFactory(strdup(name), options, optionDefinitionsReference,
               createFunction, updateFunction, refreshFunction, backgroundFunction,
-              translateFunction, lvglLayout, filename);
+              translateFunction, lvglLayout, fullscreenOpaque, filename);
       TRACE("Loaded Lua widget %s", name);
     }
   }

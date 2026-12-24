@@ -169,6 +169,7 @@ class LuaWidget : public Widget, public LuaScriptManager
   void refresh(BitmapBuffer* dc);
 
   static void redraw_cb(lv_event_t *e);
+  static void cover_check_cb(lv_event_t *e);
 };
 
 extern LuaScriptManager* luaScriptManager;
