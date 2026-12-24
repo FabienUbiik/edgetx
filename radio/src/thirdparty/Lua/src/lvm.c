@@ -722,11 +722,19 @@ void luaV_finishOp (lua_State *L) {
            luai_threadyield(L); }
 
 
-/* fetch an instruction and prepare its execution */
+/*
+** fetch an instruction and prepare its execution
+** (to only count an instruction does not take a call: scripts are always
+** counted, to limit their running time)
+*/
 #define vmfetch()	{ \
   i = *(ci->u.l.savedpc++); \
-  if (L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) \
-    Protect(luaG_traceexec(L)); \
+  if (L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) { \
+    if (L->hookcount > 1 && !(L->hookmask & LUA_MASKLINE)) \
+      L->hookcount--; \
+    else \
+      Protect(luaG_traceexec(L)); \
+  } \
   ra = RA(i); /* WARNING: any stack reallocation invalidates 'ra' */ \
   lua_assert(base == ci->u.l.base); \
   lua_assert(base <= L->top && L->top < L->stack + L->stacksize); \

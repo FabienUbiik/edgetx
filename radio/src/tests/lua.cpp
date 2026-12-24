@@ -467,4 +467,67 @@ TEST(Lua, globalsWithOtherKeys)
   luaExecStr("assert(_ENV[string.rep('x', 100)] == nil)");
 }
 
+TEST(Lua, builtInNames)
+{
+  // more names than the cache of linit.c holds, several times over
+  luaExecStr(
+      "local names, first = {}, {} "
+      "for _, prefix in ipairs{'EVT_ENTER_', 'EVT_EXIT_', 'EVT_MODEL_', "
+      "    'EVT_SYS_', 'EVT_TELEM_', 'EVT_PAGEUP_', 'EVT_PAGEDN_'} do "
+      "  for _, name in ipairs{'FIRST', 'BREAK', 'LONG', 'REPT'} do "
+      "    names[#names + 1] = prefix .. name "
+      "  end "
+      "end "
+      "for i = 1, 70 do names[#names + 1] = 'noSuchName' .. i end "
+      "for _, name in ipairs{'SOLID', 'DOTTED', 'SMLSIZE', "
+      "    'MIDSIZE', 'DBLSIZE', 'XXLSIZE', 'LEFT', 'RIGHT', 'INVERS', "
+      "    'BLINK', 'LCD_W', 'LCD_H', 'PREC1', 'PREC2', 'VALUE', 'SOURCE', "
+      "    'getTime', 'getValue', 'getVersion', 'getDateTime', 'playTone', "
+      "    'playFile', 'loadScript', 'type', 'pairs', 'ipairs', 'print', "
+      "    'tostring', 'tonumber', 'select', 'error', 'assert'} do "
+      "  names[#names + 1] = name "
+      "  assert(_ENV[name] ~= nil, name) "
+      "end "
+      "for i, name in ipairs(names) do first[i] = _ENV[name] end "
+      "for step = 1, 9 do "
+      "  for i = #names, 1, -step do "
+      "    assert(_ENV[names[i]] == first[i], names[i]) "
+      "  end "
+      "end "
+      "for i = 1, 70 do assert(_ENV['noSuchName' .. i] == nil) end "
+      "assert(SOLID ~= DOTTED and getTime ~= getValue)");
+}
+
+static int hookCalls;
+
+static int countHookCalls(int mask, int count)
+{
+  auto hook = lua_gethook(lsScripts);
+  auto hookMask = lua_gethookmask(lsScripts);
+  auto hookCount = lua_gethookcount(lsScripts);
+
+  hookCalls = 0;
+  lua_sethook(lsScripts, [](lua_State *, lua_Debug * ar) {
+    if (ar->event == LUA_HOOKCOUNT) hookCalls += 1;
+  }, mask, count);
+  luaExecStr("local function f(n) return n > 0 and f(n - 1) or 0 end "
+             "local t = {} for i = 1, 500 do t[i % 7] = f(i % 5) .. 'x' end");
+  lua_sethook(lsScripts, hook, hookMask, hookCount);
+
+  return hookCalls;
+}
+
+TEST(Lua, instructionCount)
+{
+  luaExecStr("return 0");  // makes sure there is a state
+
+  int instructions = countHookCalls(LUA_MASKCOUNT, 1);
+  EXPECT_GT(instructions, 10000);
+  for (int count : {2, 3, 100, 200, 9999}) {
+    EXPECT_EQ(countHookCalls(LUA_MASKCOUNT, count), instructions / count);
+    EXPECT_EQ(countHookCalls(LUA_MASKCOUNT | LUA_MASKLINE, count),
+              instructions / count);
+  }
+}
+
 #endif   // #if defined(LUA)

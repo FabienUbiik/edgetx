@@ -15,6 +15,9 @@
 #include "lualib.h"
 #include "lauxlib.h"
 
+#include <stddef.h>
+#include <string.h>
+
 #include "lstring.h"
 #include "ltable.h"
 #include "lstate.h"
@@ -59,11 +62,37 @@ static const ROTable* const _global_symbols[] = {
   NULL,
 };
 
+/*
+** Scripts ask for the same few symbols again and again: remember the entries
+** found last, by hash of the key. The tables are constant, so the entries stay
+** valid.
+*/
+#define SYMBOL_CACHE_SIZE 64  /* must be a power of 2 */
+
+static const TValue* find_symbol(TString* key)
+{
+  static const ROTable_entry* cache[SYMBOL_CACHE_SIZE];
+  const ROTable_entry** cached = &cache[lmod(key->hash, SYMBOL_CACHE_SIZE)];
+  const ROTable* const* t;
+
+  if (*cached && strcmp((*cached)->key, getstr(key)) == 0)
+    return &(*cached)->value;
+
+  for (t = _global_symbols; *t; t++) {
+    const TValue* res = luaH_getshortstr((Table*)*t, key);
+    if (!ttisnil(res)) {
+      *cached = cast(const ROTable_entry*,
+                     cast(const char*, res) - offsetof(ROTable_entry, value));
+      return res;
+    }
+  }
+
+  return luaO_nilobject;
+}
+
 static int _index_hook_fct(lua_State * L)
 {
-  const ROTable* const* t = _global_symbols;
-  const TValue* res = luaO_nilobject;
-  TString* key;
+  const TValue* res;
 
   lua_lock(L);
   if (!ttisshrstring(L->top - 1)) {  /* no symbol has such a key */
@@ -71,11 +100,7 @@ static int _index_hook_fct(lua_State * L)
     lua_unlock(L);
     return 1;
   }
-  key = tsvalue(L->top - 1);
-  for(; *t; t++) {
-    res = luaH_getstr((Table*)*t, key);
-    if (!ttisnil(res)) break;
-  }
+  res = find_symbol(tsvalue(L->top - 1));
 
   if (ttislightuserdata(res)) {
     /* strings are encoded as light user data */
