@@ -19,6 +19,8 @@
  * GNU General Public License for more details.
  */
 
+#include <stdarg.h>
+
 #include "edgetx.h"
 #include "ff.h"
 
@@ -34,6 +36,54 @@
 FIL g_oLogFile __DMA;
 uint8_t logDelay100ms;
 static tmr10ms_t lastLogTime = 0;
+
+// Text waiting to be written, always up to the next sector boundary of the log
+// file. FatFs shares one sector buffer between all files (FF_FS_TINY): writing
+// each field of a row on its own made the log and a sound or a map tile being
+// read push each other out of it, several times per row.
+static char logsBuffer[FF_MAX_SS] __DMA;
+static UINT logsBufferLen = 0;
+static bool logsWriteError = false;
+// logsWrite() runs in the timer task, logsClose() mostly in the UI task
+static volatile bool logsClosing = false;
+
+static void logsFlush()
+{
+  UINT len = logsBufferLen;
+  UINT written = 0;
+
+  logsBufferLen = 0;
+  if (len > 0 &&
+      (f_write(&g_oLogFile, logsBuffer, len, &written) != FR_OK ||
+       written != len)) {
+    logsWriteError = true;
+  }
+}
+
+static void logsPuts(const char* s)
+{
+  UINT len = strlen(s);
+
+  while (len > 0) {
+    UINT room = FF_MAX_SS - f_tell(&g_oLogFile) % FF_MAX_SS - logsBufferLen;
+    UINT count = min(len, room);
+    memcpy(logsBuffer + logsBufferLen, s, count);
+    logsBufferLen += count;
+    s += count;
+    len -= count;
+    if (count == room) logsFlush();
+  }
+}
+
+static void logsPrintf(const char* format, ...)
+{
+  char s[128];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(s, sizeof(s), format, args);
+  va_end(args);
+  logsPuts(s);
+}
 
 static timer_handle_t loggingTimer = TIMER_INITIALIZER;
 
@@ -91,6 +141,7 @@ int getSwitchState(uint8_t swtch) {
 void logsInit()
 {
   memset(&g_oLogFile, 0, sizeof(g_oLogFile));
+  logsBufferLen = 0;
 }
 
 const char * logsOpen()
@@ -135,6 +186,9 @@ const char * logsOpen()
     return SDCARD_ERROR(result);
   }
 
+  logsBufferLen = 0;
+  logsWriteError = false;
+
   if (f_size(&g_oLogFile) == 0) {
     writeHeader();
   }
@@ -145,11 +199,14 @@ const char * logsOpen()
 void logsClose()
 {
   if (g_oLogFile.obj.fs && sdMounted()) {
+    logsClosing = true;
+    logsFlush();
     if (f_close(&g_oLogFile) != FR_OK) {
       // close failed, forget file
       g_oLogFile.obj.fs = nullptr;
     }
     lastLogTime = 0;
+    logsClosing = false;
   }
 
 }
@@ -157,9 +214,9 @@ void logsClose()
 void writeHeader()
 {
 #if defined(RTCLOCK)
-  f_puts("Date,Time,", &g_oLogFile);
+  logsPuts("Date,Time,");
 #else
-  f_puts("Time,", &g_oLogFile);
+  logsPuts("Time,");
 #endif
 
   char label[TELEM_LABEL_LEN+7];
@@ -177,7 +234,7 @@ void writeHeader()
           strcat(label, ")");
         }
         strcat(label, ",");
-        f_puts(label, &g_oLogFile);
+        logsPuts(label);
       }
     }
   }
@@ -185,16 +242,16 @@ void writeHeader()
   auto n_inputs = adcGetMaxInputs(ADC_INPUT_MAIN);
   for (uint8_t i = 0; i < n_inputs; i++) {
     const char* p = analogGetCanonicalName(ADC_INPUT_MAIN, i);
-    f_puts(p, &g_oLogFile);
-    f_puts(",", &g_oLogFile);
+    logsPuts(p);
+    logsPuts(",");
   }
 
   n_inputs = adcGetMaxInputs(ADC_INPUT_FLEX);
   for (uint8_t i = 0; i < n_inputs; i++) {
     if (!IS_POT_AVAILABLE(i)) continue;
     const char* p = analogGetCanonicalName(ADC_INPUT_FLEX, i);
-    f_puts(p, &g_oLogFile);
-    f_puts(",", &g_oLogFile);
+    logsPuts(p);
+    logsPuts(",");
   }
 
   for (uint8_t i = 0; i < switchGetMaxAllSwitches(); i++) {
@@ -204,16 +261,16 @@ void writeHeader()
       temp = getSwitchName(s, i);
       *temp++ = ',';
       *temp = '\0';
-      f_puts(s, &g_oLogFile);
+      logsPuts(s);
     }
   }
-  f_puts("LSW,", &g_oLogFile);
+  logsPuts("LSW,");
   
   for (uint8_t channel = 0; channel < MAX_OUTPUT_CHANNELS; channel++) {
-    f_printf(&g_oLogFile, "CH%d(us),", channel+1);
+    logsPrintf("CH%d(us),", channel+1);
   }
 
-  f_puts("TxBat(V)\n", &g_oLogFile);
+  logsPuts("TxBat(V)\n");
 }
 
 uint32_t getLogicalSwitchesStates(uint8_t first)
@@ -229,7 +286,7 @@ void logsWrite()
 {
   static const char * error_displayed = nullptr;
 
-  if (!sdMounted()) {
+  if (!sdMounted() || logsClosing) {
     return;
   }
 
@@ -274,10 +331,10 @@ void logsWrite()
           lastRtcTime = g_rtcTime;
           gettime(&utm);
         }
-        f_printf(&g_oLogFile, "%4d-%02d-%02d,%02d:%02d:%02d.%02d0,", utm.tm_year+TM_YEAR_BASE, utm.tm_mon+1, utm.tm_mday, utm.tm_hour, utm.tm_min, utm.tm_sec, g_ms100);
+        logsPrintf("%4d-%02d-%02d,%02d:%02d:%02d.%02d0,", utm.tm_year+TM_YEAR_BASE, utm.tm_mon+1, utm.tm_mday, utm.tm_hour, utm.tm_min, utm.tm_sec, g_ms100);
       }
 #else
-      f_printf(&g_oLogFile, "%d,", tmr10ms);
+      logsPrintf("%d,", tmr10ms);
 #endif
 
       for (int i=0; i<MAX_TELEMETRY_SENSORS; i++) {
@@ -292,34 +349,34 @@ void logsWrite()
             if (sensor.unit == UNIT_GPS) {
               if (telemetryItem.gps.longitude && telemetryItem.gps.latitude) {
                 div_t qr = div((int)telemetryItem.gps.latitude, 1000000);
-                if (telemetryItem.gps.latitude < 0) f_printf(&g_oLogFile, "-");
-                f_printf(&g_oLogFile, "%d.%06d ", abs(qr.quot), abs(qr.rem));
+                if (telemetryItem.gps.latitude < 0) logsPrintf("-");
+                logsPrintf("%d.%06d ", abs(qr.quot), abs(qr.rem));
                 qr = div((int)telemetryItem.gps.longitude, 1000000);
-                if (telemetryItem.gps.longitude < 0) f_printf(&g_oLogFile, "-");
-                f_printf(&g_oLogFile, "%d.%06d,", abs(qr.quot), abs(qr.rem));
+                if (telemetryItem.gps.longitude < 0) logsPrintf("-");
+                logsPrintf("%d.%06d,", abs(qr.quot), abs(qr.rem));
               }
               else {
-                f_printf(&g_oLogFile, ",");
+                logsPrintf(",");
               }
             }
             else if (sensor.unit == UNIT_DATETIME) {
-              f_printf(&g_oLogFile, "%4d-%02d-%02d %02d:%02d:%02d,", telemetryItem.datetime.year, telemetryItem.datetime.month, telemetryItem.datetime.day, telemetryItem.datetime.hour, telemetryItem.datetime.min, telemetryItem.datetime.sec);
+              logsPrintf("%4d-%02d-%02d %02d:%02d:%02d,", telemetryItem.datetime.year, telemetryItem.datetime.month, telemetryItem.datetime.day, telemetryItem.datetime.hour, telemetryItem.datetime.min, telemetryItem.datetime.sec);
             }
             else if (sensor.unit == UNIT_TEXT) {
-              f_printf(&g_oLogFile, "\"%s\",", telemetryItem.text);
+              logsPrintf("\"%s\",", telemetryItem.text);
             }
             else if (sensor.prec == 2) {
               div_t qr = div((int)telemetryItem.value, 100);
-              if (telemetryItem.value < 0) f_printf(&g_oLogFile, "-");
-              f_printf(&g_oLogFile, "%d.%02d,", abs(qr.quot), abs(qr.rem));
+              if (telemetryItem.value < 0) logsPrintf("-");
+              logsPrintf("%d.%02d,", abs(qr.quot), abs(qr.rem));
             }
             else if (sensor.prec == 1) {
               div_t qr = div((int)telemetryItem.value, 10);
-              if (telemetryItem.value < 0) f_printf(&g_oLogFile, "-");
-              f_printf(&g_oLogFile, "%d.%d,", abs(qr.quot), abs(qr.rem));
+              if (telemetryItem.value < 0) logsPrintf("-");
+              logsPrintf("%d.%d,", abs(qr.quot), abs(qr.rem));
             }
             else {
-              f_printf(&g_oLogFile, "%d,", telemetryItem.value);
+              logsPrintf("%d,", telemetryItem.value);
             }
           }
         }
@@ -329,7 +386,7 @@ void logsWrite()
       auto offset = adcGetInputOffset(ADC_INPUT_MAIN);
 
       for (uint8_t i = 0; i < n_inputs; i++) {
-        f_printf(&g_oLogFile, "%d,", calibratedAnalogs[inputMappingConvertMode(offset + i)]);
+        logsPrintf("%d,", calibratedAnalogs[inputMappingConvertMode(offset + i)]);
       }
 
       n_inputs = adcGetMaxInputs(ADC_INPUT_FLEX);
@@ -337,25 +394,25 @@ void logsWrite()
 
       for (uint8_t i = 0; i < n_inputs; i++) {
         if (IS_POT_AVAILABLE(i))
-          f_printf(&g_oLogFile, "%d,", calibratedAnalogs[offset + i]);
+          logsPrintf("%d,", calibratedAnalogs[offset + i]);
       }
 
       for (uint8_t i = 0; i < switchGetMaxAllSwitches(); i++) {
         if (SWITCH_EXISTS(i)) {
-          f_printf(&g_oLogFile, "%d,", getSwitchState(i));
+          logsPrintf("%d,", getSwitchState(i));
         }
       }
-      f_printf(&g_oLogFile, "0x%08X%08X,", getLogicalSwitchesStates(32),
+      logsPrintf("0x%08X%08X,", getLogicalSwitchesStates(32),
                getLogicalSwitchesStates(0));
 
       for (uint8_t channel = 0; channel < MAX_OUTPUT_CHANNELS; channel++) {
-        f_printf(&g_oLogFile, "%d,", PPM_CENTER+channelOutputs[channel]/2); // in us
+        logsPrintf("%d,", PPM_CENTER+channelOutputs[channel]/2); // in us
       }
 
       div_t qr = div(g_vbat100mV, 10);
-      int result = f_printf(&g_oLogFile, "%d.%d\n", abs(qr.quot), abs(qr.rem));
+      logsPrintf("%d.%d\n", abs(qr.quot), abs(qr.rem));
 
-      if (result<0 && !error_displayed) {
+      if (logsWriteError && !error_displayed) {
         error_displayed = STR_SDCARD_ERROR;
         POPUP_WARNING_ON_UI_TASK(STR_SDCARD_ERROR, nullptr);
         logsClose();
