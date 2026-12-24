@@ -23,7 +23,12 @@
 
 #include "edgetx_types.h"
 
+#if defined(HARDWARE_TOUCH)
+// A tap takes 3 slots, and widgets read one event per refresh
+#define EVENT_BUFFER_SIZE 8
+#else
 #define EVENT_BUFFER_SIZE 4
+#endif
 
 struct LuaEventData {
   event_t event;

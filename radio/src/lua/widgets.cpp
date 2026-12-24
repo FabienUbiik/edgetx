@@ -72,8 +72,12 @@ static void luaHook(lua_State *L, lua_Debug *ar)
     }
 #endif
   }
-#if defined(LUA_ALLOCATOR_TRACER)
   else if (ar->event == LUA_HOOKLINE) {
+#if !defined(DEBUG)
+    // The script has caught the error with pcall()
+    if (instructionsPercent > 100) luaL_error(L, "CPU limit");
+#endif
+#if defined(LUA_ALLOCATOR_TRACER)
     lua_getinfo(L, "nSl", ar);
     LuaMemTracer *tracer = GET_TRACER(L);
     if (tracer->alloc || tracer->free) {
@@ -84,8 +88,8 @@ static void luaHook(lua_State *L, lua_Debug *ar)
     tracer->lineno = ar->currentline;
     tracer->alloc = 0;
     tracer->free = 0;
-  }
 #endif  // #if defined(LUA_ALLOCATOR_TRACER)
+  }
 }
 
 void luaSetInstructionsLimit(lua_State * L, int count)
@@ -96,6 +100,15 @@ void luaSetInstructionsLimit(lua_State * L, int count)
 #else
   lua_sethook(L, luaHook, LUA_MASKCOUNT, count);
 #endif
+}
+
+void luaRenewInstructionsLimit(lua_State * L)
+{
+  // Not while a script is running: it would escape its own limit.
+  // Other states (tools, telemetry scripts) are not limited here.
+  lua_Debug ar;
+  if (L == lsWidgets && !lua_getstack(L, 0, &ar))
+    luaSetInstructionsLimit(L, MAX_INSTRUCTIONS);
 }
 
 void luaLoadWidgetCallback(const char* filename)
@@ -162,12 +175,12 @@ static void luaLoadFile(const char * filename, std::function<void()> callback)
   TRACE("luaLoadFile(%s)", filename);
 
   luaSetInstructionsLimit(lsWidgets, MAX_INSTRUCTIONS);
+  int top = lua_gettop(lsWidgets);
 
   PROTECT_LUA() {
     if (luaLoadScriptFileToState(lsWidgets, filename, LUA_SCRIPT_LOAD_MODE) == SCRIPT_OK) {
       if (lua_pcall(lsWidgets, 0, 1, 0) == LUA_OK && lua_istable(lsWidgets, -1)) {
         callback();
-        lua_pop(lsWidgets, 1);
       }
       else {
         TRACE("luaLoadFile(%s): Error parsing script: %s", filename, lua_tostring(lsWidgets, -1));
@@ -177,9 +190,10 @@ static void luaLoadFile(const char * filename, std::function<void()> callback)
   else {
     // error while loading Lua widget/theme,
     // do not disable whole Lua state, just ingnore bad widget/theme
-    return;
+    TRACE("luaLoadFile(%s): Error loading script", filename);
   }
   UNPROTECT_LUA();
+  lua_settop(lsWidgets, top);
 }
 
 static void luaLoadFiles(const char * directory)

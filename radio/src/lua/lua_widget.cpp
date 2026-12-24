@@ -150,6 +150,8 @@ void LuaEventHandler::onClickedEvent()
   auto click_source = lv_indev_get_act();
   bool is_pointer = lv_indev_get_type(click_source) == LV_INDEV_TYPE_POINTER;
   if (is_pointer) {
+    _sliding = false;
+
     lv_point_t point_act;
     lv_indev_get_point(click_source, &point_act);
 
@@ -162,8 +164,6 @@ void LuaEventHandler::onClickedEvent()
       es->touchX = point_act.x;
       es->touchY = point_act.y;
     }
-
-    _sliding = false;
     return;
   }
 #endif
@@ -267,6 +267,7 @@ LuaWidget::LuaWidget(const WidgetFactory* factory, Window* parent,
 LuaWidget::~LuaWidget()
 {
   luaL_unref(lsWidgets, LUA_REGISTRYINDEX, zoneRectDataRef);
+  luaL_unref(lsWidgets, LUA_REGISTRYINDEX, optionsDataRef);
 }
 
 void LuaWidget::onClicked()
@@ -302,6 +303,8 @@ void LuaWidget::foreground()
       auto save = luaScriptManager;
       PROTECT_LUA() {
         luaScriptManager = this;
+        // One budget for refresh() and callRefs(), refresh() being optional
+        luaSetInstructionsLimit(lsWidgets, MAX_INSTRUCTIONS);
         refresh(nullptr);
         if (!scriptDisabled) {
           // callRefs reports its own errors; only add a fallback message
@@ -367,6 +370,8 @@ void LuaWidget::updateWithoutRefresh()
 
 void LuaWidget::update()
 {
+  // One budget for update() and callRefs(), update() being optional
+  if (lsWidgets) luaSetInstructionsLimit(lsWidgets, MAX_INSTRUCTIONS);
   updateWithoutRefresh();
 
   Widget::update();

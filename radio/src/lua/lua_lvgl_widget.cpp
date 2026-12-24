@@ -23,6 +23,7 @@
 #include "color_picker.h"
 #include "edgetx.h"
 #include "lua_event.h"
+#include "lua_states.h"
 #include "page.h"
 #include "slider.h"
 #include "sourcechoice.h"
@@ -409,6 +410,7 @@ void LvglWidgetObjectBase::pcallSimpleFunc(lua_State *L, LvglFuncRef funcRef)
   if (canCall(funcRef)) {
     auto save = luaScriptManager;
     luaScriptManager = lvglManager;
+    luaRenewInstructionsLimit(L);
     PROTECT_LUA()
     {
       if (!funcRef.pcallFunc(L, 0)) {
@@ -549,6 +551,7 @@ int LvglWidgetObjectBase::pcallGetIntVal(lua_State *L, LvglFuncRef getFuncRef)
   if (canCall(getFuncRef)) {
     auto save = luaScriptManager;
     luaScriptManager = lvglManager;
+    luaRenewInstructionsLimit(L);
     int t = lua_gettop(L);
     PROTECT_LUA()
     {
@@ -576,6 +579,7 @@ int LvglWidgetObjectBase::pcallGetOptIntVal(lua_State *L, LvglFuncRef getFuncRef
   if (canCall(getFuncRef)) {
     auto save = luaScriptManager;
     luaScriptManager = lvglManager;
+    luaRenewInstructionsLimit(L);
     int t = lua_gettop(L);
     PROTECT_LUA()
     {
@@ -602,10 +606,32 @@ void LvglWidgetObjectBase::pcallSetIntVal(lua_State *L, LvglFuncRef setFuncRef, 
   if (canCall(setFuncRef)) {
     auto save = luaScriptManager;
     luaScriptManager = lvglManager;
+    luaRenewInstructionsLimit(L);
     int t = lua_gettop(L);
     PROTECT_LUA()
     {
       if (!setFuncRef.pcallFuncWithInt(L, 0, val)) {
+        lvglManager->luaShowError();
+      }
+    } else {
+      lvglManager->luaShowError();
+    }
+    UNPROTECT_LUA();
+    lua_settop(L, t);
+    luaScriptManager = save;
+  }
+}
+
+void LvglWidgetObjectBase::pcallSet2IntVal(lua_State *L, LvglFuncRef setFuncRef, int val1, int val2)
+{
+  if (canCall(setFuncRef)) {
+    auto save = luaScriptManager;
+    luaScriptManager = lvglManager;
+    luaRenewInstructionsLimit(L);
+    int t = lua_gettop(L);
+    PROTECT_LUA()
+    {
+      if (!setFuncRef.pcallFuncWith2Int(L, 0, val1, val2)) {
         lvglManager->luaShowError();
       }
     } else {
@@ -623,6 +649,7 @@ const char* LvglWidgetObjectBase::pcallGetStringVal(lua_State *L, LvglFuncRef ge
   if (canCall(getFuncRef)) {
     auto save = luaScriptManager;
     luaScriptManager = lvglManager;
+    luaRenewInstructionsLimit(L);
     int t = lua_gettop(L);
     PROTECT_LUA()
     {
@@ -646,6 +673,7 @@ void LvglWidgetObjectBase::pcallSetStringVal(lua_State *L, LvglFuncRef setFuncRe
   if (canCall(setFuncRef)) {
     auto save = luaScriptManager;
     luaScriptManager = lvglManager;
+    luaRenewInstructionsLimit(L);
     int t = lua_gettop(L);
     PROTECT_LUA()
     {
@@ -1020,7 +1048,7 @@ LvglWidgetLine::LvglWidgetLine() : LvglSimpleWidgetObject()
 LvglWidgetLine::~LvglWidgetLine()
 {
   if (pts)
-    delete pts;
+    delete[] pts;
   pts = nullptr;
 }
 
@@ -1043,7 +1071,7 @@ uint32_t LvglWidgetLine::getPts(lua_State* L)
   if (newPtCnt > 1) {
     ptCnt = newPtCnt;
     if (pts && ptCnt > ptAlloc) {
-      delete pts;
+      delete[] pts;
       pts = nullptr;
     }
     if (!pts) {
@@ -1128,8 +1156,8 @@ void LvglWidgetLine::setOpacity(uint8_t newOpa)
 void LvglWidgetLine::setPos(coord_t x, coord_t y)
 {
   if (pts) {
-    coord_t dx = this->x - x;
-    coord_t dy = this->y - y;
+    coord_t dx = x - this->x;
+    coord_t dy = y - this->y;
     for (size_t i = 0; i < ptCnt; i += 1) {
       pts[i].x += dx;
       pts[i].y += dy;
@@ -1658,8 +1686,7 @@ void LvglWidgetBox::build(lua_State *L)
       new Window(lvglManager->getCurrentParent(), {x, y, w, h}, lv_obj_create);
   window->disableForcedScroll();
   window->setScrollHandler([=](coord_t x, coord_t y) {
-    if (canCall(scrolledFunction))
-      scrolledFunction.pcallFuncWith2Int(L, 0, x, y);
+    pcallSet2IntVal(L, scrolledFunction, x, y);
   });
   lv_obj_add_flag(window->getLvObj(), LV_OBJ_FLAG_EVENT_BUBBLE);
   if (luaScriptManager->isWidget() && !luaScriptManager->isFullscreen()) {
@@ -2357,6 +2384,7 @@ void LvglWidgetTextEdit::build(lua_State *L)
                         maxLen, [=]() {
                           if (canCall(setFunction)) {
                             int t = lua_gettop(L);
+                            luaRenewInstructionsLimit(L);
                             PROTECT_LUA()
                             {
                               std::string s(value, maxLen); // Ensure string is terminated
@@ -2413,6 +2441,7 @@ void LvglWidgetNumberEdit::build(lua_State *L)
       const char *s = "???";
       if (canCall(dispFunction)) {
         int t = lua_gettop(L);
+        luaRenewInstructionsLimit(L);
         PROTECT_LUA()
         {
           if (dispFunction.pcallFuncWithInt(L, 1, val)) {
@@ -2712,8 +2741,7 @@ void LvglWidgetPage::build(lua_State *L)
 
   window = page->getBody();
   window->setScrollHandler([=](coord_t x, coord_t y) {
-    if (canCall(scrolledFunction))
-      scrolledFunction.pcallFuncWith2Int(L, 0, x, y);
+    pcallSet2IntVal(L, scrolledFunction, x, y);
   });
   if (setFlex()) {
     lv_flex_align_t align1 = (align.flags & RIGHT) ? LV_FLEX_ALIGN_END : (align.flags & CENTERED) ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START;
@@ -2920,6 +2948,7 @@ void LvglWidgetChoice::build(lua_State *L)
       bool rv = true;
       if (canCall(filterFunction)) {
         int t = lua_gettop(L);
+        luaRenewInstructionsLimit(L);
         PROTECT_LUA()
         {
           if (filterFunction.pcallFuncWithInt(L, 1, n + 1)) {

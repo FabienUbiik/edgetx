@@ -324,6 +324,7 @@ class LvglWidgetObjectBase
   int pcallGetIntVal(lua_State *L, LvglFuncRef getFuncRef);
   int pcallGetOptIntVal(lua_State *L, LvglFuncRef getFuncRef, int defVal);
   void pcallSetIntVal(lua_State *L, LvglFuncRef setFuncRef, int val);
+  void pcallSet2IntVal(lua_State *L, LvglFuncRef setFuncRef, int val1, int val2);
   const char* pcallGetStringVal(lua_State *L, LvglFuncRef getFuncRef);
   void pcallSetStringVal(lua_State *L, LvglFuncRef setFuncRef, const char* val);
 };

@@ -1219,12 +1219,11 @@ static int luaCrossfireTelemetryPop(lua_State * L)
       queue->pop(length);
       queue->pop(data); // command
       lua_pushinteger(L, data);
-      lua_newtable(L);
+      lua_createtable(L, length > 2 ? length - 2 : 0, 0);
       for (uint8_t i=1; i<length-1; i++) {
         queue->pop(data);
-        lua_pushinteger(L, i);
         lua_pushinteger(L, data);
-        lua_settable(L, -3);
+        lua_rawseti(L, -2, i);
       }
       return 2;
     }
@@ -1347,12 +1346,11 @@ static int luaGhostTelemetryPop(lua_State * L)
       queue->pop(length);
       queue->pop(data); // type
       lua_pushinteger(L, data);          // return type
-      lua_newtable(L);
+      lua_createtable(L, length > 2 ? length - 2 : 0, 0);
       for (uint8_t i=0; i<length-2; i++) {
         queue->pop(data);
-        lua_pushinteger(L, i + 1);
         lua_pushinteger(L, data);
-        lua_settable(L, -3);
+        lua_rawseti(L, -2, i + 1);
       }
       return 2;
     }

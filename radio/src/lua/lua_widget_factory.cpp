@@ -56,16 +56,16 @@ LuaWidgetFactory::~LuaWidgetFactory() {
   luaL_unref(lsWidgets, LUA_REGISTRYINDEX, backgroundFunction);
   luaL_unref(lsWidgets, LUA_REGISTRYINDEX, translateFunction);
 
-  if (name) delete name;
-  if (displayName) delete displayName;
+  // Allocated with strdup()
+  free((void*)name);
+  free((void*)displayName);
 
   auto option = getDefaultOptions();
   while (option && option->name != nullptr) {
-    if (option->displayName) {
-      delete option->displayName;
-    }
+    free((void*)option->displayName);
     option++;
   }
+  delete[] options;
 }
 
 Widget* LuaWidgetFactory::createNew(Window* parent, const rect_t& rect,
@@ -201,6 +201,7 @@ const void LuaWidgetFactory::parseOptionDefaults() const
     return;
   }
 
+  int top = lua_gettop(lsWidgets);
   PROTECT_LUA()
   {
     lua_rawgeti(lsWidgets, LUA_REGISTRYINDEX, optionDefinitionsReference);
@@ -268,7 +269,7 @@ const void LuaWidgetFactory::parseOptionDefaults() const
     TRACE("error in theme/widget options");
   }
   UNPROTECT_LUA();
-  return;
+  lua_settop(lsWidgets, top);
 }
 
 // Parse options table to get name and type values.
@@ -298,6 +299,7 @@ WidgetOption* LuaWidgetFactory::parseOptionDefinitions(int reference)
     return NULL;
   }
 
+  int top = lua_gettop(lsWidgets);
   PROTECT_LUA()
   {
     lua_rawgeti(lsWidgets, LUA_REGISTRYINDEX, reference);
@@ -353,8 +355,9 @@ WidgetOption* LuaWidgetFactory::parseOptionDefinitions(int reference)
   {
     TRACE("error in theme/widget options");
     delete[] options;
-    return NULL;
+    options = NULL;
   }
   UNPROTECT_LUA();
+  lua_settop(lsWidgets, top);
   return options;
 }

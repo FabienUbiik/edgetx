@@ -73,6 +73,8 @@ extern lua_State* lsScripts;
 extern lua_State* lsWidgets;
 
 void luaSetInstructionsLimit(lua_State* L, int count);
+// Give a widget callback run from a UI event its own instructions budget
+void luaRenewInstructionsLimit(lua_State* L);
 int luaLoadScriptFileToState(lua_State * L, const char * filename, const char * mode);
 void luaRegisterLibraries(lua_State * L);
 void luaClose(lua_State ** L);
