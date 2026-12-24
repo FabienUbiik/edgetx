@@ -530,4 +530,82 @@ TEST(Lua, instructionCount)
   }
 }
 
+static const char* deepest;
+
+static int markStack(lua_State* L)
+{
+  auto here = (const char*)__builtin_frame_address(0);
+  if (here < deepest) deepest = here;
+  return 0;
+}
+
+// Runs a script as if only 'size' bytes of stack were left. The script calls
+// mark() where it is deep.
+static void execOnStack(size_t size, const char* script)
+{
+  auto top = (const char*)__builtin_frame_address(0);
+  deepest = top;
+  lua_register(lsScripts, "mark", markStack);
+  lua_setcstack(top - size, size / 4);
+  luaExecStr(script);
+  lua_setcstack(nullptr, 0);
+  EXPECT_GT(deepest, top - size) << script;
+}
+
+TEST(Lua, nestedCallsStopBeforeStackOverflow)
+{
+  // each function calls itself through C code, without end
+  const char* endless[] = {
+      "function f() mark() local ok, e = pcall(f) error(e, 0) end",
+      "function f() mark() return (string.gsub('a', 'a', f)) end",
+      "function f() mark() table.sort({1, 2}, f) end",
+      "function f() mark() return setmetatable({}, {__index = f}).x end",
+      "function f() mark() return tostring(setmetatable({}, {__tostring = f})) end",
+  };
+
+  for (auto define : endless) {
+    luaExecStr(define);
+    // the same few times: nothing may be left of the previous error
+    execOnStack(64 * 1024,
+        "for i = 1, 3 do "
+        "  local ok, message = pcall(f) "
+        "  assert(not ok and string.find(message, 'C stack overflow'), message) "
+        "end");
+    luaExecStr("assert(pcall(string.rep, 'x', 3))");
+  }
+  luaExecStr("f = nil");
+}
+
+TEST(Lua, nestedCallsErrorHandler)
+{
+  luaExecStr("function f() mark() local ok, e = pcall(f) error(e, 0) end");
+  execOnStack(64 * 1024,
+      "local ok, message = xpcall(f, function(m) return 'handled ' .. m end) "
+      "assert(not ok and string.find(message, 'C stack overflow'), message)");
+  // the handler overflows too
+  execOnStack(64 * 1024,
+      "local function g() mark() string.gsub('a', 'a', g) end "
+      "assert(not xpcall(g, g))");
+  luaExecStr("f = nil");
+}
+
+TEST(Lua, nestedSyntaxStopsBeforeStackOverflow)
+{
+  const char* script =
+      "local code = 'return ' .. string.rep('{', 150) .. string.rep('}', 150) "
+      "local f, message = load(code) "
+      "assert((f ~= nil) == enough, message) "
+      "assert(enough or string.find(message, 'C stack overflow'), message) "
+      "local text = string.rep('a', 300) "
+      "local ok, message = pcall(string.find, text, string.rep('a?', 190)) "
+      "assert(ok == enough, message) "
+      "assert(enough or string.find(message, 'C stack overflow'), message)";
+
+  luaExecStr("enough = true");
+  luaExecStr(script);
+  luaExecStr("enough = false");
+  execOnStack(12 * 1024, script);
+  luaExecStr("enough = nil");
+}
+
 #endif   // #if defined(LUA)

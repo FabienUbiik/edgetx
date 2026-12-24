@@ -46,6 +46,13 @@
 #define AUDIO_STACK_SIZE       512
 #endif
 
+// Nested calls of a Lua script get an error once only this much (in bytes) is
+// left of the menus stack. The functions they call must still fit: opening a
+// PNG image takes about 10 KB
+#if defined(COLORLCD)
+  #define LUA_STACK_RESERVE    (12 * 1024)
+#endif
+
 #define CLI_STACK_SIZE         1024  // only consumed with CLI build option
 
 #if defined(FREE_RTOS)

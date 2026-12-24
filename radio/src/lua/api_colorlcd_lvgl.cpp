@@ -265,6 +265,9 @@ static int luaLvglClose(lua_State *L)
 static void buildLvgl(lua_State *L, int srcIndex, int refIndex)
 {
   luaL_checktype(L, srcIndex, LUA_TTABLE);
+  if (lua_cstacklow())  // 'children' may contain itself
+    luaL_error(L, "C stack overflow");
+  luaL_checkstack(L, LUA_MINSTACK, "too many nested children");
   for (lua_pushnil(L); lua_next(L, srcIndex - 1); lua_pop(L, 1)) {
     auto t = lua_gettop(L);
     LvglWidgetParams p(L, -1);

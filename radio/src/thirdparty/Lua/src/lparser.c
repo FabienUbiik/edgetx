@@ -332,6 +332,8 @@ static void enterlevel (LexState *ls) {
   lua_State *L = ls->L;
   ++L->nCcalls;
   checklimit(ls->fs, L->nCcalls, LUAI_MAXCCALLS, "C levels");
+  if (lua_cstacklow())
+    luaX_syntaxerror(ls, "C stack overflow");
 }
 
 

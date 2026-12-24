@@ -169,6 +169,12 @@ LUA_API void  (lua_pushvalue) (lua_State *L, int idx);
 LUA_API void  (lua_rotate) (lua_State *L, int idx, int n);
 LUA_API void  (lua_copy) (lua_State *L, int fromidx, int toidx);
 LUA_API int   (lua_checkstack) (lua_State *L, int n);
+/*
+** EdgeTX: stack of the task that runs the scripts. Nested calls get an error
+** once only 'reserve' bytes above its lowest address are left (0: no check)
+*/
+LUA_API void  (lua_setcstack) (const void *lowest, size_t reserve);
+LUA_API int   (lua_cstacklow) (void);
 
 LUA_API void  (lua_xmove) (lua_State *from, lua_State *to, int n);
 

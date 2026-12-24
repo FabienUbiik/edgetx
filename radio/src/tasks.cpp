@@ -38,6 +38,10 @@
 #include "startup_shutdown.h"
 #endif
 
+#if defined(LUA)
+#include "lua/lua_states.h"
+#endif
+
 task_handle_t menusTaskId;
 TASK_DEFINE_STACK(menusStack, MENUS_STACK_SIZE);
 
@@ -58,6 +62,10 @@ __attribute__((weak)) void customShutdownActions() {}
 
 static void menusTask()
 {
+#if defined(LUA) && defined(LUA_STACK_RESERVE) && defined(FREE_RTOS)
+  lua_setcstack(menusStack, LUA_STACK_RESERVE);
+#endif
+
 #if defined(COLORLCD)
   LvglWrapper::instance();
 #endif

@@ -471,17 +471,40 @@ int luaD_precall (lua_State *L, StkId func, int nresults) {
 }
 
 
+static const char *cstacklowest = NULL;
+static size_t cstackreserve = 0;
+
+#define cstackbelow(n) \
+	(cast(const char *, __builtin_frame_address(0)) < cstacklowest + (n))
+
+
+LUA_API void lua_setcstack (const void *lowest, size_t reserve) {
+  cstacklowest = cast(const char *, lowest);
+  cstackreserve = reserve;
+}
+
+
+LUA_API int lua_cstacklow (void) {
+  return cstackbelow(cstackreserve);
+}
+
+
 /*
 ** Check appropriate error for stack overflow ("regular" overflow or
 ** overflow while handling stack overflow). If 'nCalls' is larger than
 ** LUAI_MAXCCALLS (which means it is handling a "regular" overflow) but
 ** smaller than 9/8 of LUAI_MAXCCALLS, does not report an error (to
-** allow overflow handling to work)
+** allow overflow handling to work). A task stack that is almost full is
+** the same overflow, reached with fewer calls; its handling may use half
+** of the reserve.
 */
 static void stackerror (lua_State *L) {
+  if (L->nCcalls < LUAI_MAXCCALLS)
+    L->nCcalls = LUAI_MAXCCALLS;
   if (L->nCcalls == LUAI_MAXCCALLS)
     luaG_runerror(L, "C stack overflow");
-  else if (L->nCcalls >= (LUAI_MAXCCALLS + (LUAI_MAXCCALLS>>3)))
+  else if (L->nCcalls >= (LUAI_MAXCCALLS + (LUAI_MAXCCALLS>>3)) ||
+           cstackbelow(cstackreserve / 2))
     luaD_throw(L, LUA_ERRERR);  /* error while handing stack error */
 }
 
@@ -493,7 +516,7 @@ static void stackerror (lua_State *L) {
 ** function position.
 */
 void luaD_call (lua_State *L, StkId func, int nResults) {
-  if (++L->nCcalls >= LUAI_MAXCCALLS)
+  if (++L->nCcalls >= LUAI_MAXCCALLS || cstackbelow(cstackreserve))
     stackerror(L);
   if (!luaD_precall(L, func, nResults))  /* is a Lua function? */
     luaV_execute(L);  /* call it */
@@ -656,7 +679,7 @@ LUA_API int lua_resume (lua_State *L, lua_State *from, int nargs) {
   else if (L->status != LUA_YIELD)
     return resume_error(L, "cannot resume dead coroutine", nargs);
   L->nCcalls = (from) ? from->nCcalls + 1 : 1;
-  if (L->nCcalls >= LUAI_MAXCCALLS)
+  if (L->nCcalls >= LUAI_MAXCCALLS || lua_cstacklow())
     return resume_error(L, "C stack overflow", nargs);
   luai_userstateresume(L, nargs);
   L->nny = 0;  /* allow yields */
