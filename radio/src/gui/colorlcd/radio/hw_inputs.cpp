@@ -287,10 +287,16 @@ HWSwitches::HWSwitches(Window* parent) :
   auto max_switches = switchGetMaxAllSwitches();
   for (int i = 0, j = 0; i < max_switches; i++) {
     if (!switchIsCustomSwitch(i)) {
-      new HWSwitch(this, i, j * HWSwitch::SW_CTRL_H + PAD_OUTLINE);
+      switches.push_back(
+          new HWSwitch(this, i, j * HWSwitch::SW_CTRL_H + PAD_OUTLINE));
       j++;
     }
   }
+}
+
+HWSwitches::~HWSwitches()
+{
+  for (auto sw : switches) delete sw;
 }
 
 template <class T>

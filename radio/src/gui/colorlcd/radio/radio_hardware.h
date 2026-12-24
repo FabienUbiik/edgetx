@@ -23,12 +23,16 @@
 
 #include "pagegroup.h"
 
+class BluetoothConfigWindow;
+class InternalModuleWindow;
+
 class RadioHardwarePage : public PageGroupItem
 {
   void checkEvents() override;
 
  public:
   RadioHardwarePage(PageDef& pageDef);
+  ~RadioHardwarePage();
 
   void build(Window* window) override;
 
@@ -40,5 +44,10 @@ class RadioHardwarePage : public PageGroupItem
   static LAYOUT_SIZE(FS_BTN_COLS, 2, 2)
 
  protected:
+  // Used by the handlers of the lines they add
+  InternalModuleWindow* internalModule = nullptr;
+  BluetoothConfigWindow* bluetoothConfig = nullptr;
+
   void cleanup() override;
+  void deleteConfigs();
 };

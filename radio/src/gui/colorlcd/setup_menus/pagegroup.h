@@ -174,6 +174,7 @@ class PageGroupBase : public NavWindow
 
   void onClicked() override;
   void onCancel() override;
+  void deleteLater(bool detach = true, bool trash = true) override;
 
   uint8_t tabCount() const;
 

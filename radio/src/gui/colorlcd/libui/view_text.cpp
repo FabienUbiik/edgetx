@@ -262,9 +262,10 @@ void ViewTextWindow::delayedInit()
   textViewer->build(body);
 }
 
+ViewTextWindow::~ViewTextWindow() { delete textViewer; }
+
 void ViewTextWindow::onCancel()
 {
-  if (textViewer) delete textViewer;
   Page::onCancel();
   checkListOpen = false;
 }

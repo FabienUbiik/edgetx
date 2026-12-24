@@ -128,6 +128,8 @@ int FileBrowser::scan_files(std::list<std::string>& files,
     }
   }
 
+  f_closedir(&dir);
+
   directories.sort(natural_compare_nocase);
   files.sort(natural_compare_nocase);
 

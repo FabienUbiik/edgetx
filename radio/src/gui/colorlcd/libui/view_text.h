@@ -31,6 +31,7 @@ class ViewTextWindow : public Page
  public:
   ViewTextWindow(const std::string path, const std::string name,
                  EdgeTxIcon icon);
+  ~ViewTextWindow();
 
   FRESULT sdReadTextFileBlock(const uint32_t bufSize,
                               const uint32_t offset);

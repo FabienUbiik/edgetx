@@ -146,6 +146,7 @@ static void scanLuaTools(std::list<ToolEntry>& scripts)
         scripts.emplace_back(ToolEntry{label, path, run_lua_tool});
       }
     }
+    f_closedir(&dir);
   }
 }
 #endif

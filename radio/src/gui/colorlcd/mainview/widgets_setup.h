@@ -53,6 +53,7 @@ class SetupWidgetsPageSlot : public ButtonBase
  public:
   SetupWidgetsPageSlot(Window* parent, const rect_t& rect,
                        WidgetsContainer* container, uint8_t slotIndex);
+  ~SetupWidgetsPageSlot();
 
  protected:
   WidgetsContainer* container = nullptr;

@@ -82,6 +82,8 @@ SetupWidgetsPageSlot::SetupWidgetsPageSlot(Window* parent, const rect_t& rect,
   setFocusHandler([=](bool) { setFocusState(); });
 }
 
+SetupWidgetsPageSlot::~SetupWidgetsPageSlot() { lv_style_reset(&borderStyle); }
+
 void SetupWidgetsPageSlot::setFocusState()
 {
   if (hasFocus()) {

@@ -71,13 +71,19 @@ class HWPots : public Window
   std::vector<ToggleSwitch*> invertToggles;
 };
 
+class HWSwitch;
+
 class HWSwitches : public Window
 {
  public:
   HWSwitches(Window* parent);
+  ~HWSwitches();
 
   static LAYOUT_SIZE_SCALED(SW_CTRL_W, 86, 72)
   static constexpr coord_t SW_WINDOW_WIDTH = SW_CTRL_W * 4 + PAD_SMALL * 5 + PAD_TINY * 2 + PAD_SCROLL;
+
+ protected:
+  std::vector<HWSwitch*> switches;  // used by the handlers of their fields
 };
 
 template <class T>

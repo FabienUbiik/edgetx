@@ -331,6 +331,21 @@ void PageGroupBase::onCancel()
   deleteLater();
 }
 
+void PageGroupBase::deleteLater(bool detach, bool trash)
+{
+  if (deleted()) return;
+
+  // The header deletes the tabs: let the open one clean up first, in the same
+  // order as when changing tabs
+  if (currentTab) {
+    body->clear();
+    currentTab->cleanup();
+    currentTab = nullptr;
+  }
+
+  NavWindow::deleteLater(detach, trash);
+}
+
 uint8_t PageGroupBase::tabCount() const
 {
   return header->tabCount();

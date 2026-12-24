@@ -137,7 +137,11 @@ void ButtonMatrix::initBtnMap(uint8_t cols, uint8_t btns)
 
 void ButtonMatrix::setText(uint8_t btn_id, const char* txt)
 {
-  if (btn_id < btn_cnt) lv_btnm_map[txt_index[btn_id]] = strdup(txt);
+  if (btn_id >= btn_cnt) return;
+
+  char*& label = lv_btnm_map[txt_index[btn_id]];
+  if (label != _filler) free(label);
+  label = strdup(txt);
 }
 
 void ButtonMatrix::update()

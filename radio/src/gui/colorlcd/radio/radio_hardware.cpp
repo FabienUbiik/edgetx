@@ -61,9 +61,24 @@ RadioHardwarePage::RadioHardwarePage(PageDef& pageDef) :
 
 void RadioHardwarePage::checkEvents() { enableVBatBridge(); }
 
+RadioHardwarePage::~RadioHardwarePage() { deleteConfigs(); }
+
 void RadioHardwarePage::cleanup()
 {
   disableVBatBridge();
+  deleteConfigs();
+}
+
+void RadioHardwarePage::deleteConfigs()
+{
+#if defined(HARDWARE_INTERNAL_MODULE)
+  delete internalModule;
+  internalModule = nullptr;
+#endif
+#if defined(BLUETOOTH)
+  delete bluetoothConfig;
+  bluetoothConfig = nullptr;
+#endif
 }
 
 class BatCalEdit : public NumberEdit
@@ -169,21 +184,21 @@ void RadioHardwarePage::build(Window* window)
 
 #if defined(HARDWARE_INTERNAL_MODULE)
   new Subtitle(window, STR_INTERNALRF);
-  new InternalModuleWindow(window, grid);
+  internalModule = new InternalModuleWindow(window, grid);
 #endif
 
 #if defined(HARDWARE_EXTERNAL_MODULE) && defined(STM32F4)
   new Subtitle(window, STR_EXTERNALRF);
-  new ExternalModuleWindow(window, grid);
+  ExternalModuleWindow{window, grid};
 #endif
 
 #if defined(BLUETOOTH)
   new Subtitle(window, STR_BLUETOOTH);
-  new BluetoothConfigWindow(window, grid);
+  bluetoothConfig = new BluetoothConfigWindow(window, grid);
 #endif
 
   new Subtitle(window, STR_AUX_SERIAL_MODE);
-  new SerialConfigWindow(window, grid);
+  SerialConfigWindow{window, grid};
 
   // Calibration
   new SetupButtonGroup(window, {0, 0, LCD_W - padding * 2, 0}, STR_INPUTS, BTN_COLS, PAD_ZERO, {
