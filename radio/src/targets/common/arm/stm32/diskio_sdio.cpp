@@ -426,9 +426,9 @@ static DSTATUS sdio_status(BYTE lun)
 }
 
 // The HAL can report an error, or nothing at all, with the transfer still
-// running: stop it, or it would go on writing into the caller's buffer and the
-// HAL would refuse the next one.
-static void _abort_read()
+// running: stop it, or a read would go on writing into the caller's buffer and
+// the HAL would refuse the next transfer.
+static void _abort_transfer()
 {
   if (sdio.State != HAL_SD_STATE_READY) HAL_SD_Abort(&sdio);
 }
@@ -476,13 +476,13 @@ static DRESULT _read_dma(BYTE* buff, DWORD sector, UINT count)
 
   if (ReadStatus == 0) {
     TRACE("SD read timeout (s:%u c:%u)", sector, (uint32_t)count);
-    _abort_read();
+    _abort_transfer();
     return RES_NOTRDY;
   }
 
   if (ReadStatus == 2) {
     TRACE("SD read DMA error (s:%u c:%u)", sector, (uint32_t)count);
-    _abort_read();
+    _abort_transfer();
     ReadStatus = 0;
     return RES_ERROR;
   }
@@ -502,11 +502,24 @@ static DRESULT _read_blocks(BYTE* buff, DWORD sector, UINT count)
   return res;
 }
 
+// Waits until the card and the HAL can take a transfer. A write that timed out
+// is still running then: a slow card finishes it by itself, but one that never
+// ends would block the card until the data timeout of the SDIO, minutes later.
+static bool sdio_wait_ready()
+{
+  bool ready = sdio_check_card_state_with_timeout(SD_TIMEOUT) == 0;
+  if (sdio.State != HAL_SD_STATE_READY) {
+    _abort_transfer();
+    ready = sdio_check_card_state_with_timeout(SD_TIMEOUT) == 0;
+  }
+  return ready;
+}
+
 static DRESULT sdio_read(BYTE lun, BYTE * buff, DWORD sector, UINT count)
 {
   DRESULT res = RES_OK;
 
-  if (sdio_check_card_state_with_timeout(SD_TIMEOUT) < 0) {
+  if (!sdio_wait_ready()) {
     return RES_ERROR;
   }
 
@@ -573,7 +586,7 @@ static DRESULT sdio_write(BYTE lun, const BYTE *buff, DWORD sector, UINT count)
 {
   DRESULT res = RES_OK;
 
-  if (sdio_check_card_state_with_timeout(SD_TIMEOUT) < 0) {
+  if (!sdio_wait_ready()) {
     return RES_ERROR;
   }
 
