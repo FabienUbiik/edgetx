@@ -167,7 +167,14 @@ inline bool IS_PREVIOUS_MOVE_EVENT(event_t evt)
 }
 
 void pushEvent(event_t evt);
+#if defined(COLORLCD) && !defined(BOOT)
+// pressAge: how long ago (in ms) the key was pressed, when this is the first
+// event that is read since. Otherwise 0. With a release, it means that the press
+// was not read.
+event_t getEvent(uint32_t* pressAge = nullptr);
+#else
 event_t getEvent();
+#endif
 
 void pauseEvents(event_t event);
 void killEvents(event_t event);

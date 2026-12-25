@@ -47,6 +47,7 @@ struct LuaEventData {
 void luaPushEvent(event_t evt);
 void luaNextEvent(LuaEventData* evt);
 void luaEmptyEventBuffer();
+bool luaHasEvents();
 
 // Look for a slot in the event buffer that is either unused (zero) or matches event
 LuaEventData* luaGetEventSlot(event_t event = 0);

@@ -64,6 +64,11 @@ void luaEmptyEventBuffer()
   memclear(_lua_event_buffer, sizeof(_lua_event_buffer));
 }
 
+bool luaHasEvents()
+{
+  return _lua_event_buffer[0].event != 0;
+}
+
 // Look for a slot in the event buffer that is either unused (zero) or matches event
 LuaEventData* luaGetEventSlot(event_t event)
 {

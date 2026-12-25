@@ -18,6 +18,8 @@
 
 #include "layer.h"
 
+#include "LvglWrapper.h"
+
 std::list<Layer> Layer::stack;
 
 Layer::Layer(Window* w, lv_group_t* g, lv_group_t* pg) : window(w), group(g), prevGroup(pg) {}
@@ -46,6 +48,8 @@ void Layer::push(Window* w)
   
   // and store
   stack.emplace_back(w, g, pg);
+
+  LvglWrapper::screenChanged();
 }
 
 void Layer::pop(Window* w)
@@ -62,6 +66,8 @@ void Layer::pop(Window* w)
       lv_group_set_default(NULL);
     }
     stack.pop_back();
+
+    LvglWrapper::screenChanged();
   } else {
     for (auto layer = stack.crbegin(); layer != stack.crend(); layer++) {
       if (layer->window == w) {

@@ -45,6 +45,10 @@ class LvglWrapper
   // Call it when running the loop manually from within
   // the LVGL timer handler (blocking UI code)
   static void runNested();
+
+  // Another window is on top now: presses that were meant for the previous one
+  // do not count, see tap_guard.h
+  static void screenChanged();
 };
 
 // multiplication factor between 0 and 25

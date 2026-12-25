@@ -18,6 +18,8 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  */
+#include <atomic>
+
 #include "keys.h"
 
 #include "edgetx_helpers.h"
@@ -62,8 +64,25 @@
 #define KFLAG_KILLED                1
 #define KFLAG_LONG_PRESS            2
 
+// Give back the presses that end before they were read. Screens without LVGL
+// act on single events and do not need it.
+#if defined(COLORLCD) && !defined(BOOT)
+  #define KEY_TAPS
+#endif
+
 // global last event
+#if defined(KEY_TAPS)
+// Also holds when the key was pressed, for a press that was not read yet: the
+// events that follow replace it. One word: it is written by the timers task and
+// read by the UI task.
+static std::atomic<uint32_t> s_evt;
+constexpr uint32_t EVT_MASK = 0xFFFF;
+constexpr uint32_t EVT_NEW_PRESS = 1 << 16;
+constexpr uint32_t EVT_TICK_SHIFT = 17;
+constexpr uint32_t EVT_TICK_MASK = 0x7FFF;  // 10 ms ticks
+#else
 event_t s_evt;
+#endif
 event_t s_trim_evt;
 
 InactivityData inactivity = {0};
@@ -212,6 +231,37 @@ bool isEvent()
   return s_evt != 0;
 }
 
+#if defined(KEY_TAPS)
+void pushEvent(event_t evt)
+{
+  uint32_t value = evt;
+  if (IS_KEY_EVENT(evt)) {
+    if (IS_KEY_FIRST(evt)) {
+      value |= EVT_NEW_PRESS;
+      value |= (get_tmr10ms() & EVT_TICK_MASK) << EVT_TICK_SHIFT;
+    } else {
+      uint32_t last = s_evt;
+      if ((last & EVT_NEW_PRESS) && EVT_KEY_MASK(last) == EVT_KEY_MASK(evt))
+        value |= last & ~EVT_MASK;
+    }
+  }
+  s_evt = value;
+}
+
+event_t getEvent(uint32_t* pressAge)
+{
+  uint32_t value = s_evt.exchange(0);
+  if (pressAge) {
+    *pressAge = 0;
+    if (value & EVT_NEW_PRESS) {
+      uint32_t ticks = get_tmr10ms() - (value >> EVT_TICK_SHIFT);
+      // the key was down for FILTERBITS + 1 ticks when the event was sent
+      *pressAge = ((ticks & EVT_TICK_MASK) + FILTERBITS + 2) * 10;
+    }
+  }
+  return value & EVT_MASK;
+}
+#else
 void pushEvent(event_t evt)
 {
   s_evt = evt;
@@ -223,6 +273,7 @@ event_t getEvent()
   s_evt = 0;
   return event;
 }
+#endif
 
 void pushTrimEvent(event_t evt)
 {

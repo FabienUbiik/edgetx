@@ -28,6 +28,11 @@
 
 #include "view_main.h"
 #include "keyboard_base.h"
+#include "tap_guard.h"
+
+#if defined(LUA)
+#include "lua/lua_event.h"
+#endif
 
 LvglWrapper* LvglWrapper::_instance = nullptr;
 
@@ -56,6 +61,19 @@ static lv_obj_t* get_focus_obj(lv_indev_t* indev)
   return lv_group_get_focused(g);
 }
 
+static TapGuard tapGuard;
+
+static void pictureShown()
+{
+#if defined(LUA)
+  tapGuard.pictureShown(time_get_ms(), luaHasEvents());
+#else
+  tapGuard.pictureShown(time_get_ms(), false);
+#endif
+}
+
+void LvglWrapper::screenChanged() { tapGuard.changed(); }
+
 static lv_indev_data_t kb_data_backup;
 
 static void backup_kb_data(lv_indev_data_t* data)
@@ -66,6 +84,7 @@ static void backup_kb_data(lv_indev_data_t* data)
 static void copy_kb_data_backup(lv_indev_data_t* data)
 {
   memcpy(data, &kb_data_backup, sizeof(lv_indev_data_t));
+  data->continue_reading = false;
 }
 
 static bool evt_to_indev_data(event_t evt, lv_indev_data_t *data)
@@ -117,13 +136,62 @@ static void dispatch_kb_event(Window* w, event_t evt)
   }
 }
 
+// True when the encoder has moved and LVGL does not know it yet
+static bool rotaryMoved();
+
+static event_t nextKeyEvent(bool& more)
+{
+  // Release to send after a press that was given back
+  static event_t tapRelease = 0;
+  // The current press of ENTER is not given to the UI
+  static bool ignored = false;
+
+  if (tapRelease) {
+    event_t evt = tapRelease;
+    tapRelease = 0;
+    tapGuard.gaveBack();
+    return evt;
+  }
+
+  uint32_t age;
+  event_t evt = getEvent(&age);
+  if (!evt) return 0;
+
+  // Only ENTER needs its press: the other keys act when released
+  if (IS_KEY_EVENT(evt) && EVT_KEY_MASK(evt) == KEY_ENTER) {
+    uint32_t now = time_get_ms();
+    event_t flags = evt & _MSK_KEY_FLAGS;
+
+    if (flags != _MSK_KEY_BREAK && flags != _MSK_KEY_LONG_BRK) {
+      if (age) ignored = !tapGuard.allowsPress(age, now);
+      if (ignored) return 0;
+    } else {
+      bool ignore = ignored && !age;
+      ignored = false;
+      if (ignore) return 0;
+
+      // Without focus the release alone is enough. LVGL reads the encoder after
+      // the keys: do not press what was selected before it moved.
+      if (flags == _MSK_KEY_BREAK && age && get_focus_obj(keyboardDevice) &&
+          !rotaryMoved() && tapGuard.allowsTap(age, now)) {
+        tapRelease = evt;
+        more = true;
+        tapGuard.gaveBack();
+        return EVT_KEY_FIRST(KEY_ENTER);
+      }
+    }
+  }
+
+  tapGuard.changed();
+  return evt;
+}
+
 static void keyboardDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
 {
   data->key = 0;
 
-  if (isEvent()) { // event waiting
-    event_t evt = getEvent();
-
+  event_t evt = nextKeyEvent(data->continue_reading);
+  if (evt) {
     if ((evt & _MSK_KEY_FLAGS) == _MSK_KEY_LONG_BRK) {
       data->state = LV_INDEV_STATE_RELEASED;
       backup_kb_data(data);
@@ -241,11 +309,15 @@ static void rotaryDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
   if(diff != 0) {
     reset_inactivity();
     audioKeyPress();
+    tapGuard.changed();
 
     data->enc_diff = diff;
     data->state = LV_INDEV_STATE_RELEASED;
   }
 }
+
+// Reading it would clear it: never give a press back
+static bool rotaryMoved() { return true; }
 
 // libopenui_depends.h
 int8_t rotaryEncoderGetAccel() { return 0; }
@@ -253,22 +325,25 @@ int8_t rotaryEncoderGetAccel() { return 0; }
 #elif defined(ROTARY_ENCODER_NAVIGATION)
 extern volatile uint32_t rotencDt;
 static int8_t _rotary_enc_accel = 0;
+static rotenc_t _rotary_pos = 0;
+
+static bool rotaryMoved() { return rotaryEncoderGetValue() != _rotary_pos; }
 
 static void rotaryDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
 {
-  static rotenc_t prevPos = 0;
   static int8_t prevDir = 0;
   static uint32_t lastDt = 0;
 
   rotenc_t newPos = rotaryEncoderGetValue();
-  rotenc_t diff = newPos - prevPos;
+  rotenc_t diff = newPos - _rotary_pos;
 
   data->enc_diff = (int16_t)diff;
   data->state = LV_INDEV_STATE_RELEASED;
 
   if (diff != 0) {
-    prevPos = newPos;
+    _rotary_pos = newPos;
     reset_inactivity();
+    tapGuard.changed();
 
     int8_t dir = 0;
     if (diff < 0) dir = -1;
@@ -294,6 +369,8 @@ static void rotaryDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
 int8_t rotaryEncoderGetAccel() { return _rotary_enc_accel; }
 
 #else // !defined(ROTARY_ENCODER_NAVIGATION)
+
+static bool rotaryMoved() { return false; }
 
 int8_t rotaryEncoderGetAccel() { return 0; }
 
@@ -367,12 +444,14 @@ void LvglWrapper::run()
   last_tick = tick;
 #endif
   lv_timer_handler();
+  pictureShown();
 }
 
 void LvglWrapper::runNested()
 {
   // Manual refresh
   lv_refr_now(nullptr);
+  pictureShown();
   pollInputs();
 }
 
