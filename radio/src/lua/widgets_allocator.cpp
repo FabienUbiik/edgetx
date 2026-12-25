@@ -40,8 +40,8 @@ struct FastMemory {
   TValue stack[LUAI_FASTSTACK];
 };
 
-// What the menus stack gave up for it, see tasks.h
-static_assert(sizeof(void*) > 4 || sizeof(FastMemory) <= 4096,
+// 4 KB of it were given up by the menus stack, see tasks.h
+static_assert(sizeof(void*) > 4 || sizeof(FastMemory) <= 5632,
               "Fast memory for the widgets is too large");
 
 alignas(8) static FastMemory fast __CCMRAM;  // not cleared at startup

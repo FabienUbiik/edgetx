@@ -119,7 +119,11 @@ typedef union Value {
 
 #define TValuefields	Value value_; lu_byte tt_
 
-#if defined(__GNUC__) || defined(__clang__)
+/*
+** Packed values save memory, but most of them are not aligned. With the heap
+** in external memory there is enough of it, and reading them is slow.
+*/
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(SDRAM)
 #define LUA_PACKED __attribute__((__packed__))
 #else
 #define LUA_PACKED
