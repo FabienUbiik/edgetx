@@ -791,7 +791,8 @@ void AudioQueue::playFile(const char * filename, uint8_t flags, uint8_t id, int8
     return;
 
   if (strlen(filename) > AUDIO_FILENAME_MAXLEN) {
-    POPUP_WARNING(STR_PATH_TOO_LONG);
+    // a dialog needs more stack than most of the tasks that play files have
+    POPUP_WARNING_ON_UI_TASK(STR_PATH_TOO_LONG, nullptr);
     return;
   }
 

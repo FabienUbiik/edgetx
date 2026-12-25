@@ -162,8 +162,9 @@ static void processGetHardwareInfoFrame(uint8_t module, const uint8_t * frame)
       destination->information.capabilityNotSupported = true;
     if (!globalData.upgradeModulePopup && destination->information.modelID == PXX2_MODULE_ISRM_S_X10S &&
         destination->information.swVersion.major == 0 && destination->information.swVersion.minor == 1 && destination->information.swVersion.revision < 5) {
-      globalData.upgradeModulePopup = 1;
-      POPUP_WARNING(STR_MODULE_UPGRADE_ALERT);
+      // telemetry runs on the timer task, which has no stack for a dialog
+      if (POPUP_WARNING_ON_UI_TASK(STR_MODULE_UPGRADE_ALERT, nullptr))
+        globalData.upgradeModulePopup = 1;
     }
   }
   else if (index < PXX2_MAX_RECEIVERS_PER_MODULE) {
@@ -353,8 +354,8 @@ static void processAuthenticationFrame(uint8_t module, const uint8_t * frame,
 
   if (frame[0] == 4 && PXX2_AUTH_REFUSED_FLAG == frame[4]) {
     if (!globalData.upgradeModulePopup) {
-      globalData.upgradeModulePopup = 1;
-      POPUP_INFORMATION(STR_AUTH_FAILURE);
+      if (POPUP_WARNING_ON_UI_TASK(STR_AUTH_FAILURE, nullptr))
+        globalData.upgradeModulePopup = 1;
     }
     TRACE("[authFailed]\r\n", authenticateFrames);
     return;
@@ -378,8 +379,8 @@ static void processAuthenticationFrame(uint8_t module, const uint8_t * frame,
 
   if (!globalData.upgradeModulePopup) {
     if (globalData.authenticationCount >= 2) {
-      globalData.upgradeModulePopup = 1;
-      POPUP_WARNING(STR_MODULE_UPGRADE_ALERT);
+      if (POPUP_WARNING_ON_UI_TASK(STR_MODULE_UPGRADE_ALERT, nullptr))
+        globalData.upgradeModulePopup = 1;
     }
     else {
       globalData.authenticationCount += 1;
