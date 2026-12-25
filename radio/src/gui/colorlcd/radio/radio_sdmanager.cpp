@@ -20,6 +20,9 @@
  */
 
 #include "radio_sdmanager.h"
+
+#include <atomic>
+
 #include "edgetx.h"
 #include "LvglWrapper.h"
 #include "io/frsky_firmware_update.h"
@@ -92,9 +95,16 @@ class FlashDialog: public FullScreenDialog
 
 #include "pulses/pxx2_ota.h"
 
-// Forward declaration of C-style callback for startBind()
-class FrskyOtaFlashDialog;
-ModuleCallback onUpdateStateChangedCallbackFor(FrskyOtaFlashDialog* dialog);
+// The receiver has sent its information
+static std::atomic<bool> otaReceiverAnswered(false);
+
+// Runs on the timer task, which has no stack for a dialog: only tell the
+// dialog, which checks this on the menus task.
+static void onUpdateStateChangedCallback()
+{
+  if (reusableBuffer.sdManager.otaUpdateInformation.step == BIND_INFO_REQUEST)
+    otaReceiverAnswered.store(true, std::memory_order_release);
+}
 
 class FrskyOtaFlashDialog : public BaseDialog
 {
@@ -110,7 +120,8 @@ class FrskyOtaFlashDialog : public BaseDialog
     memclear(&reusableBuffer.sdManager.otaUpdateInformation, sizeof(OtaUpdateInformation));
     strncpy(reusableBuffer.sdManager.otaUpdateInformation.filename, filename, min<uint8_t>(strlen(filename), FF_MAX_LFN));
     reusableBuffer.sdManager.otaUpdateInformation.module = module;
-    moduleState[reusableBuffer.sdManager.otaUpdateInformation.module].startBind(&reusableBuffer.sdManager.otaUpdateInformation, onUpdateStateChangedCallbackFor(this));
+    otaReceiverAnswered = false;
+    moduleState[reusableBuffer.sdManager.otaUpdateInformation.module].startBind(&reusableBuffer.sdManager.otaUpdateInformation, onUpdateStateChangedCallback);
 
     setCloseHandler([=]() { moduleState[reusableBuffer.sdManager.otaUpdateInformation.module].mode = MODULE_MODE_NORMAL; });
   }
@@ -147,13 +158,19 @@ class FrskyOtaFlashDialog : public BaseDialog
                           [=]() { deleteLater(); });
       } else {
         deleteLater();
-        POPUP_WARNING(STR_OTA_UPDATE_ERROR, STR_UNSUPPORTED_RX);
+        // not from here: a nested loop would free this dialog while it is used
+        POPUP_WARNING_ON_UI_TASK(STR_OTA_UPDATE_ERROR, STR_UNSUPPORTED_RX);
       }
     }
   }
 
   void checkEvents() override
   {
+    if (otaReceiverAnswered.exchange(false, std::memory_order_acquire)) {
+      onUpdateStateChanged();
+      if (deleted()) return;
+    }
+
     if (moduleState[reusableBuffer.sdManager.otaUpdateInformation.module].mode == MODULE_MODE_BIND) {
       if (reusableBuffer.sdManager.otaUpdateInformation.step == BIND_INIT) {
         if (reusableBuffer.sdManager.otaUpdateInformation.candidateReceiversCount > 0) {
@@ -197,19 +214,6 @@ class FrskyOtaFlashDialog : public BaseDialog
   Menu* rxChoiceMenu = nullptr;
   ConfirmDialog* updateConfirmDialog = nullptr;
 };
-
-// Wrapper for C-style callback of startBind()
-// Only one OTA flash is possible at a time, it's fine to use a global holder.
-FrskyOtaFlashDialog* frskyOtaFlashDialogHolder = nullptr;
-void onUpdateStateChangedCallback() {
-  if (frskyOtaFlashDialogHolder != nullptr) {
-    frskyOtaFlashDialogHolder->onUpdateStateChanged();
-  }
-}
-ModuleCallback onUpdateStateChangedCallbackFor(FrskyOtaFlashDialog* dialog) {
-  frskyOtaFlashDialogHolder = dialog;
-  return onUpdateStateChangedCallback;
-}
 
 #endif  // PXX2
 
