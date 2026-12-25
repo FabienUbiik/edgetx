@@ -56,7 +56,14 @@
   #define LUA_STACK_RESERVE    (12 * 1024)
 #endif
 
-#define CLI_STACK_SIZE         1024  // only consumed with CLI build option
+// only consumed with CLI build option
+#if defined(RADIO_TX16S) && !defined(DEBUG)
+// The most that it needs (tools/stack_usage.py) and 25% to spare. As for
+// the mixer, with the default options. Debug builds have more commands
+#define CLI_STACK_SIZE         668
+#else
+#define CLI_STACK_SIZE         1024
+#endif
 
 #if defined(FREE_RTOS)
 #define MIXER_TASK_PRIO        (tskIDLE_PRIORITY + 4)
