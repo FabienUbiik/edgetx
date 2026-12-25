@@ -98,7 +98,7 @@ Build:TX16S:
         tar -czf ../../stack_usage_su.tar.gz -T -)
       case $result in
         0) ;;
-        2) echo "stack usage: a stack is too small" ;;
+        3) echo "stack usage: a stack is too small, or not known" ;;
         *) echo "stack usage: the report failed ($result)" ;;
       esac
       if [ "$result" != 0 ] && [ "${STACK_GATE:-0}" = 1 ]; then exit 1; fi

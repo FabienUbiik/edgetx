@@ -1,7 +1,8 @@
 {
   "task_switch": 208,
   "task_switch_no_fpu": 72,
-  "tight": 128,
+  "unusable": 8,
+  "tight": 5,
   "large": 25,
   "skip_dirs": ["bootloader"],
   "tasks": [
@@ -12,14 +13,12 @@
         "_task_stub",
         "mixerTask"
       ],
-      "never": {
-        "POPUP_WARNING": "only for a sound file with a name longer than AUDIO_FILENAME_MAXLEN: this task builds them in buffers of that size"
-      },
       "unused": {
         "async_call": "only before the scheduler runs, then the timer task does it",
         "gyroWakeup": "no gyro on this board, the pointer is null",
         "operator new": "only a handler for a full memory, none is set"
-      }
+      },
+      "complete": true
     },
     {
       "name": "audio",
@@ -27,7 +26,8 @@
       "chain": [
         "_task_stub",
         "audioTask"
-      ]
+      ],
+      "complete": true
     },
     {
       "name": "timers",
@@ -36,9 +36,7 @@
         "prvTimerTask"
       ],
       "never": {
-        "POPUP_WARNING": "only with a FrSky ACCESS module. It then runs a dialog on this task, which can need more than its stack",
-        "POPUP_INFORMATION": "as POPUP_WARNING",
-        "onUpdateStateChangedCallback": "only to update a FrSky receiver, as POPUP_WARNING"
+        "onUpdateStateChangedCallback": "only to update a FrSky receiver. It then builds a dialog on this task, which can need more than its stack"
       },
       "unused": {
         "async_call": "only before the scheduler runs",
@@ -53,7 +51,26 @@
         "menusTask"
       ]
     },
-    {"name": "idle", "stack": "uxIdleTaskStack", "chain": ["prvIdleTask"]}
+    {
+      "name": "cli",
+      "stack": "cliStack",
+      "chain": [
+        "_task_stub",
+        "cliTask"
+      ],
+      "unused": {
+        "async_call": "only before the scheduler runs",
+        "operator new": "only a handler for a full memory, none is set"
+      }
+    },
+    {
+      "name": "idle",
+      "stack": "uxIdleTaskStack",
+      "chain": [
+        "prvIdleTask"
+      ],
+      "complete": true
+    }
   ],
   "interrupts": {
     "stack": ["_main_stack_start", "_estack"],
@@ -64,12 +81,14 @@
       "runFatalErrorScreen": "only on a board with another processor or revision, which stops there"
     },
     "unused": {
-      "async_call_isr": "only before the scheduler runs, then the timer task does it"
+      "async_call_isr": "only before the scheduler runs, then the timer task does it",
+      "stm32_i2c_init": "no power pin for the I2C buses of this board, the pointer is null",
+      "VCP_Control_FS": "nothing sets baudRateCb"
     }
   },
   "recursion": [
     {
-      "why": "the whole part of a number with decimals, then a thousandth of it each time: 4 for 32 bits",
+      "why": "the whole part of a number with decimals, then a thousandth of it each time: 4 for 32 bits, and one to spare",
       "times": 5,
       "of": [
         "playNumber",
@@ -93,10 +112,10 @@
       ]
     },
     {
-      "why": "as the map: the depth limit of the sort",
-      "times": 16,
+      "why": "twice log2 of the 256 protocols, and the first call",
+      "times": 17,
       "of": [
-        "std::__introsort_loop*"
+        "std::__introsort_loop<*MultiRfProtocols::*"
       ]
     }
   ],
@@ -190,7 +209,74 @@
     "adcRead": ["adc_start_read", "adc_wait_completion"],
     "afhds3::Transport::sendBuffer": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
     "audioTimerCountdown": ["??_playNumber", "??_playDuration"],
+    "cliExecCommand": [
+      "cliBeep",
+      "cliLs",
+      "cliRead",
+      "cliReadSD",
+      "cliTestSD",
+      "cliPlay",
+      "cliReboot",
+      "cliSet",
+      "cliSerialPassthrough",
+      "cliHelp",
+      "cliResetGT911",
+      "cliTriggerEM"
+    ],
+    "cliExecLine": [
+      "cliBeep",
+      "cliLs",
+      "cliRead",
+      "cliReadSD",
+      "cliTestSD",
+      "cliPlay",
+      "cliReboot",
+      "cliSet",
+      "cliSerialPassthrough",
+      "cliHelp",
+      "cliResetGT911",
+      "cliTriggerEM"
+    ],
+    "cliGetBaudRate": ["usbSerialBaudRate", "stm32_serial_get_baudrate"],
+    "cliPutc": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliReadSD": ["sdio_read", "sdio_ioctl", "usbSerialPutc", "stm32_serial_send_byte"],
     "cliReceiveData": ["cliDefaultRx", "_sp_Tx"],
+    "cliSerialCrlf": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliSerialPassthrough": [
+      "spModuleInit",
+      "spExtModuleSportInit",
+      "spExtModulePpmInit",
+      "spGimbalInit",
+      "spModuleDeInit",
+      "spExtModuleDeInit",
+      "spGimbalDeInit",
+      "usbSerialBaudRate",
+      "stm32_serial_get_baudrate",
+      "stm32_serial_set_baudrate",
+      "stm32_serial_get_byte",
+      "stm32_softserial_rx_get_byte",
+      "usbSerialPutc",
+      "stm32_serial_send_byte"
+    ],
+    "cliSerialPrintf": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliSerialPutc": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliTask": [
+      "cliBeep",
+      "cliLs",
+      "cliRead",
+      "cliReadSD",
+      "cliTestSD",
+      "cliPlay",
+      "cliReboot",
+      "cliSet",
+      "cliSerialPassthrough",
+      "cliHelp",
+      "cliResetGT911",
+      "cliTriggerEM",
+      "usbSerialPutc",
+      "stm32_serial_send_byte"
+    ],
+    "cliTestSD": ["sdio_read", "sdio_ioctl", "usbSerialPutc", "stm32_serial_send_byte"],
     "cn_playDuration": ["cn_playNumber"],
     "cn_playNumber": ["cn_playNumber"],
     "crossfireInit": ["stm32_serial_set_idle_cb"],
@@ -359,7 +445,28 @@
       "sbusSendPulses",
       "dsm2SendPulses",
       "dsmpSendPulses",
-      "afhds3::sendPulses"
+      "afhds3::sendPulses",
+      "pxx1Init",
+      "pxx2Init",
+      "multiInit",
+      "crossfireInit",
+      "ghostInit",
+      "ppmInit",
+      "sbusInit",
+      "dsm2Init",
+      "dsmpInit",
+      "afhds3::initModule",
+      "_intmodule_heartbeat_init",
+      "pxx1DeInit",
+      "pxx2DeInit",
+      "multiDeInit",
+      "crossfireDeInit",
+      "ghostDeInit",
+      "ppmDeInit",
+      "sbusDeInit",
+      "dsmDeInit",
+      "afhds3::deinitModule",
+      "_intmodule_heartbeat_deinit"
     ],
     "pxx1Init": ["stm32_serial_set_idle_cb"],
     "pxx1SendPulses": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
@@ -391,9 +498,10 @@
     "se_playNumber": ["se_playNumber"],
     "sk_playDuration": ["sk_playNumber"],
     "sk_playNumber": ["sk_playNumber"],
+    "spGimbalDeInit": ["stm32_serial_deinit"],
+    "spGimbalInit": ["stm32_serial_init"],
     "stm32_hal_adc_dma_isr": ["adc_done_isr"],
     "stm32_hal_adc_isr": ["adc_done_isr"],
-    "stm32_i2c_init": ["_i2c_b2_pwr"],
     "stm32_pulse_dma_tc_isr": ["stm32_softserial_tx_dma_tc_isr"],
     "stm32_softserial_tx_dma_tc_isr": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
     "stm32_softserial_tx_send_buffer": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
@@ -428,6 +536,7 @@
     "USBD_CDC_Setup": ["VCP_Control_FS"],
     "USBD_CDC_SOF": ["VCP_StartOfFrame_FS"],
     "USBD_ClrClassConfig": ["USBD_CDC_DeInit", "USBD_MSC_DeInit", "USBD_HID_DeInit"],
+    "USBD_MSC_Init": ["STORAGE_Init"],
     "USBD_MSC_Setup": ["STORAGE_GetMaxLun"],
     "VCP_Receive_FS": ["cliReceiveData", "luaReceiveData"]
   }

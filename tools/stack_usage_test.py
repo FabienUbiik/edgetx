@@ -56,11 +56,11 @@ class Code:
         self.symbols.append(
             "%08x g     O .ccm\t%08x %s" % (address, size, name))
 
-    def firmware(self):
+    def firmware(self, handlers=()):
         fw = Firmware(self.symbols, lambda l: [NAMES.get(n, n) for n in l])
-        fw.read_code(
+        fw.read_code([
             l if isinstance(l, str) else " %x:\t%s" % (l[0], self.link(l[1]))
-            for l in self.lines)
+            for l in self.lines], handlers)
         fw.read_ci(["\n".join(self.ci)])
         return fw
 
@@ -81,6 +81,17 @@ def config(**more):
 
 def mixer(code):
     code.object("_ZL10mixerStack", 1600)
+
+
+def need(code, *more, taken=8, **options):
+    """What the mixer needs below its 208, and if that is all"""
+    c = Code()
+    mixer(c)
+    for name, lines, size in more:
+        c.add(name, lines, size)
+    c.add("_ZL9mixerTaskv", ["push {r4, lr}"] + code, taken)
+    t = report(c.firmware(), config(**options))["tasks"][0]
+    return t["need"] - 208, not t["at_least"]
 
 
 class Names(unittest.TestCase):
@@ -195,6 +206,95 @@ class Chains(unittest.TestCase):
             c.add("_ZL9mixerTaskv", ["push {r4, lr}", jump + " @deep"], 8)
             t = report(c.firmware(), config())["tasks"][0]
             self.assertEqual(t["need"], 200 + 8 + 96, jump)
+
+    def test_code_after_functions_inside_a_function(self):
+        c = Code()
+        mixer(c)
+        start = c.add("big", ["nop"] * 10 + ["sub sp, #96", "blx r3"])
+        for i in range(1, 10):
+            c.symbols.append("%08x g     F .text\t00000004 in%d" % (
+                start + 4 * i, i))
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @big"], 8)
+        t = report(c.firmware(), config())["tasks"][0]
+        self.assertEqual(t["need"], 208 + 96)
+        self.assertEqual(t["unresolved"], ["big"])
+
+    def test_last_function_without_a_size(self):
+        c = Code()
+        mixer(c)
+        c.at["last"] = c.next + 8
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @last"], 8)
+        c.add("last", ["cbz r0, @last+8", "sub sp, #96", "bx lr"])
+        c.symbols[-1] = "%08x g     F .text\t00000000 last" % c.at["last"]
+        t = report(c.firmware(), config())["tasks"][0]
+        self.assertEqual(t["need"], 208 + 96)
+
+    def test_function_that_goes_on_into_the_next(self):
+        for end, need in (("cmp r0, #0", 100), ("bne.n @first", 100),
+                          ("bx lr", 4), ("b.n @first", 4), ("udf #0", 4),
+                          ("ldmia.w sp!, {r4, pc}", 4)):
+            c = Code()
+            mixer(c)
+            c.add("first", ["push {r4}", end, "nop"])
+            c.add("next", ["sub sp, #96", "bx lr"])
+            c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @first"], 8)
+            t = report(c.firmware(), config())["tasks"][0]
+            self.assertEqual(t["need"], 208 + need, end)
+
+    def test_jump_into_the_middle_of_a_function(self):
+        self.assertEqual(need(
+            ["b.w @part+4"], ("deep", ["sub sp, #400"], 400),
+            ("part", ["nop", "bl @deep"], 0)), (400, True))
+
+    def test_stub_for_a_far_function(self):
+        stub = ["ldr.w pc, [pc, #0]"]
+        deep = ("deep", ["sub sp, #96", "bx lr"], 96)
+        self.assertEqual(need(
+            ["bl @__deep_veneer"], deep, ("__deep_veneer", stub, None)),
+            (96, True))
+        self.assertEqual(need(
+            ["bl @__gone_veneer"], deep, ("__gone_veneer", stub, None)),
+            (0, False))
+
+    def test_handler_without_a_function_symbol(self):
+        c = Code()
+        c.symbols += ["10008000 g       .ccm\t00000000 _main_stack_start",
+                      "1000a000 g       .ccm\t00000000 _estack"]
+        c.add("main", ["bx lr"], 0)
+        a = c.add("A_IRQHandler", ["sub sp, #64", "bx lr"])
+        c.symbols[-1] = c.symbols[-1].replace(" l     F ", " g       ")
+        i = report(c.firmware([a]), config(interrupts={
+            "stack": ["_main_stack_start", "_estack"], "boot": "main",
+            "levels": 1, "frame": 108}), [a + 1])["interrupts"]
+        self.assertEqual(i["need"], 64 + 108)
+
+    def test_doubts_are_counted_one_by_one(self):
+        a = ("a", ["blx r3"], 0)
+        b = ("b", ["blx r3"], 0)
+        call = ["bl @a", "bl @b"]
+        self.assertFalse(need(call, a, b, edges={"a": ["b"]})[1])
+        cfg = config()
+        cfg["tasks"][0]["unused"] = {"a": "null"}
+        self.assertFalse(need(call, a, b, tasks=cfg["tasks"])[1])
+        cfg["tasks"][0]["unused"]["b"] = "null"
+        self.assertTrue(need(call, a, b, tasks=cfg["tasks"])[1])
+        a = ("a", ["sub.w sp, sp, r3, lsl #3", "bx lr"], None)
+        b = ("b", ["sub.w sp, sp, r3", "bx lr"], None)
+        self.assertFalse(need(call, a, b, largest={"a": 8})[1])
+        self.assertFalse(need(call, a, b, largest={"b": 8})[1])
+        self.assertEqual(need(call, a, b, largest={"a": 8, "b": 16}),
+                         (16, True))
+
+    def test_two_entries_for_one_function(self):
+        more = (("one", ["sub sp, #40"], 40), ("two", ["sub sp, #90"], 90),
+                ("ptr", ["blx r3"], 0))
+        for edges, result in (
+                ({"ptr": ["two"], "pt?": ["one"]}, (90, True)),
+                ({"ptr": ["one"], "pt?": ["two"]}, (90, True)),
+                ({"ptr": ["gone"], "pt?": ["two"]}, (90, False)),
+                ({"ptr": ["two"], "pt?": ["gone"]}, (90, False))):
+            self.assertEqual(need(["bl @ptr"], *more, edges=edges),
+                             result)
 
     def test_functions_that_overlap(self):
         # as __aeabi_dsub and __aeabi_dadd: the second starts in the first
@@ -331,6 +431,7 @@ class Doubts(unittest.TestCase):
         call = ('edge: { sourcename: "a.cpp:_ZL9mixerTaskv" targetname: '
                 '"__indirect_call" label: "a.cpp:1:2" }')
         for size, more, doubt in ((8, [], False), (None, [], True),
+                                  (24, [], True),  # another function's
                                   (8, [call], True)):
             c = Code()
             mixer(c)
@@ -437,6 +538,7 @@ class Doubts(unittest.TestCase):
 
     def test_task_without_fpu_registers(self):
         for code, need in (("vldr s0, [r3]", 208), ("blx r3", 208),
+                           ("vmov.f32 s0, s1", 208), ("vadd.f32 s0, s1", 208),
                            ("nop", 80)):
             c = Code()
             mixer(c)
@@ -444,6 +546,39 @@ class Doubts(unittest.TestCase):
             c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @deep"], 8)
             t = report(c.firmware(), config(task_switch_no_fpu=72))
             self.assertEqual(t["tasks"][0]["need"], need, code)
+        cfg = config(task_switch_no_fpu=72)
+        cfg["tasks"][0]["chain"] = ["_task_stub", "mixerTask"]
+        for code, need in (("vldr s0, [r3]", 208), ("nop", 80)):
+            c = Code()
+            mixer(c)
+            c.add("_task_stub", [code, "blx r3"], 0)
+            c.add("_ZL9mixerTaskv", ["push {r4, lr}"], 8)
+            t = report(c.firmware(), cfg)["tasks"][0]
+            self.assertEqual(t["need"], need, code)
+
+    def test_loop_with_a_part_that_gcc_split_off(self):
+        c = Code()
+        mixer(c)
+        c.at["f.part.0"] = c.next + 12
+        c.add("f", ["sub sp, #40", "bl @f.part.0", "nop"], 40)
+        c.add("f.part.0", ["sub sp, #100", "bl @f"], 100)
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @f"], 8)
+        for loops in ([5], [2, 5], [5, 2]):
+            t = report(c.firmware(), config(recursion=[
+                {"times": n, "of": ["f"]} for n in loops]))["tasks"][0]
+            self.assertEqual(t["need"], 208 + 5 * 140)
+
+    def test_loop_named_with_a_template(self):
+        name = "std::_Rb_tree<int, std::pair<int const, int>, X>::_M_erase"
+        NAMES["_ZTree"] = name + "(int*)"
+        self.assertEqual(need(
+            ["bl @_ZTree"], ("_ZTree", ["sub sp, #24", "bl @_ZTree"], 24),
+            recursion=[{"times": 16,
+                        "of": ["std::_Rb_tree<int, *::_M_erase"]}]),
+            (16 * 24, True))
+        self.assertFalse(need(
+            ["bl @_ZTree"], ("_ZTree", ["sub sp, #24", "bl @_ZTree"], 24),
+            recursion=[{"times": 16, "of": ["std::_Rb_tree"]}])[1])
 
     def test_function_that_calls_a_part_of_itself(self):
         c = Code()
@@ -487,6 +622,7 @@ class Doubts(unittest.TestCase):
         g = self.graph(frames, calls)
         self.assertGreaterEqual(g.deepest(0)[0], 4032)
         self.assertIn(0, g.cut)
+        self.assertNotIn(0, self.graph({0: 1}, {0: {0}}).cut)
 
     def test_variable_size(self):
         c = Code()
@@ -514,17 +650,35 @@ class Limits(unittest.TestCase):
         interrupts = {"tasks": config()["tasks"]}
         r = report(c.firmware(), config(**interrupts))
         r["interrupts"] = {"need": 1, "spare": 1}
-        self.assertEqual(gate(r), [])
+        self.assertEqual(gate(r, config()), [])
         c.symbols[0] = c.symbols[0].replace("%08x _ZL" % 300, "%08x _ZL" % 299)
         r = report(c.firmware(), config(**interrupts))
         r["interrupts"] = {"need": 1, "spare": 1}
-        self.assertEqual(gate(r), ["mixer"])
+        self.assertEqual(gate(r, config()), ["mixer"])
 
     def test_gate_wants_a_measure(self):
         c = Code()
         c.add("_ZL9mixerTaskv", ["bx lr"], 0)
-        self.assertEqual(gate(report(c.firmware(), config())),
+        self.assertEqual(gate(report(c.firmware(), config()), config()),
                          ["mixer", "interrupts"])
+
+    def test_gate_for_a_task_that_has_to_be_known(self):
+        c = Code()
+        mixer(c)
+        c.add("_ZL9mixerTaskv", ["blx r3"], 0)
+        r = report(c.firmware(), config())
+        r["interrupts"] = {"need": 1, "spare": 1}
+        cfg = config()
+        self.assertEqual(gate(r, cfg), [])
+        cfg["tasks"][0]["complete"] = True
+        self.assertEqual(gate(r, cfg), ["mixer"])
+
+    def test_bytes_that_freertos_skips(self):
+        c = Code()
+        mixer(c)
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}"], 8)
+        t = report(c.firmware(), config(unusable=8))["tasks"][0]
+        self.assertEqual((t["need"], t["spare"]), (216, 1384))
 
     def test_interrupts(self):
         c = Code()
@@ -561,14 +715,23 @@ class Limits(unittest.TestCase):
 
     def test_marks(self):
         item = {"need": 1, "stack": 1000, "at_least": False}
-        cfg = {"tight": 100, "large": 25}
-        for spare, text in ((-1, "OVER"), (0, "tight"), (99, "tight"),
-                            (100, "ok"), (250, "ok"), (251, "large")):
+        cfg = {"tight": 5, "large": 25}
+        for spare, text in ((-1, "OVER"), (0, "tight"), (49, "tight"),
+                            (50, "ok"), (250, "ok"), (251, "large")):
             self.assertEqual(
                 stack_usage.verdict(dict(item, spare=spare), cfg), text)
         item["at_least"] = True
         self.assertEqual(stack_usage.verdict(dict(item, spare=900), cfg),
                          "ok, needs at least this")
+
+    def test_chain_with_a_recursion(self):
+        a, b, c = ["a", 8], ["b", 16], ["c" * 90, 4]
+        self.assertEqual(
+            stack_usage.chain_lines([a, b, a, b, a, b, c]),
+            ["      24  a  (3 times)", "      48  b  (3 times)",
+             "       4  " + "c" * 50 + "..." + "c" * 26])
+        self.assertEqual(len(stack_usage.chain_lines([a, a, b])), 2)
+        self.assertEqual(stack_usage.chain_lines([]), [])
 
     def test_vectors(self):
         self.assertEqual(read_vectors([
@@ -632,7 +795,7 @@ class Program(unittest.TestCase):
         self.assertEqual(self.run_main(400, "--gate")[0], 0)
         self.assertEqual(self.run_main(300, "--gate")[0], 0)
         code, text = self.run_main(299, "--gate")
-        self.assertEqual(code, 2)
+        self.assertEqual(code, 3)
         self.assertIn("not enough stack, or not measured: mixer", text)
         self.assertRegex(text, r"mixer +299 +300 +-1 +OVER")
         self.assertEqual(self.run_main(299)[0], 0)

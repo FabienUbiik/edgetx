@@ -6,7 +6,7 @@ stack_usage.py - estimate the most stack that each task of the firmware needs
         --ci build/arm-none-eabi --config tools/stack_usage.json \\
         [--json stack_usage.json] [--gate]
 
-With --gate the exit code is 2 when a task needs more than its stack.
+With --gate the exit code is 3 when a task needs more than its stack.
 
 The firmware has to be built with -DSTACK_USAGE=ON, which makes GCC write what
 each function takes from the stack (.su) and the same with the linker names and
@@ -31,12 +31,15 @@ What this can not see, and says so ("at least"):
 The config (JSON):
   task_switch  bytes that a task switch leaves on the stack of the task
   task_switch_no_fpu  the same for a task that never uses the FPU registers
-  tight        less spare than this gets a mark
+  unusable     bytes at the top of the stack of a task that FreeRTOS skips
+  tight        less spare than this, in percent of the stack, gets a mark
   large        more spare than this, in percent of the stack, gets a mark
   skip_dirs    folders of --ci that are not part of this firmware
   tasks        name, stack (the symbol), chain (entry functions, outermost
                first), never (functions that do not run on this task, and why),
-               unused (functions whose pointer this task does not call, and why)
+               unused (functions whose pointer this task does not call, and
+               why), complete (true: --gate also fails when something in the
+               task is not known)
   interrupts   stack ([lowest, highest] symbol), boot (function that runs on it
                before the tasks), levels (how many can interrupt each other),
                frame (bytes per level), never, unused
@@ -44,9 +47,9 @@ The config (JSON):
                names have no arguments, * and ? are allowed for what is called.
                A name that is not in the firmware leaves the call unresolved
   recursion    list of loops of calls: "of" are the functions, one after the
-               other, and "times" how often a chain can go round. A name with *
-               or ? stands for one function of several, the largest. All
-               functions of the recursion have to be named
+               other, and "times" how often each can be in one chain. A name
+               with * or ? stands for one function of several, the largest.
+               All functions of the recursion have to be named
   largest      function with a variable size: the most bytes of that part
   never        functions that never run, and why
 """
@@ -121,7 +124,7 @@ def stack_taken(mnemonic, operands):
             name in ("stmdb", "stmfd", "vstmdb") and operands.startswith("sp!")):
         return reg_count(regs.group(0))
     if name in ("sub", "subw", "subs") and re.match(r"sp\b", operands):
-        amount = re.search(r"#(0x[0-9a-f]+|\d+)$", operands)
+        amount = re.match(r"sp, (?:\w+, )?#(0x[0-9a-f]+|\d+)$", operands)
         return int(amount.group(1), 0) if amount else None
     if name.startswith(("str", "vstr")):
         amount = re.search(r"\[sp, #-(0x[0-9a-f]+|\d+)\]!", operands)
@@ -168,7 +171,9 @@ class Firmware:
         self.calls = defaultdict(set)
         self.indirect = defaultdict(int)  # calls through a pointer
         self.taken = defaultdict(int)     # what its code takes
-        self.tables = defaultdict(int)  # jumps that can be a switch
+        self.tables = defaultdict(int)    # jumps that can be a switch
+        self.falls = {}     # function without a return: the one after it
+        self.orphans = 0    # instructions outside of any function
         self.largest = {}   # variable size: the most, from the config
         self.float = set()  # functions that use the registers of the FPU
         self.variable = set()
@@ -178,28 +183,31 @@ class Firmware:
 
     def measure(self):
         self.starts = sorted(self.names)
-        for i, start in enumerate(self.starts[:-1]):
+        self.ends = []  # the furthest end of a function up to each start
+        for start, after in zip(self.starts, self.starts[1:] + [None]):
             if not self.sizes[start]:
-                self.sizes[start] = self.starts[i + 1] - start
+                self.sizes[start] = after - start if after else 0x10000
+            end = start + self.sizes[start]
+            self.ends.append(max(end, self.ends[-1] if self.ends else 0))
 
     def function_at(self, address):
         """The innermost function: assembler functions can overlap"""
         i = bisect_right(self.starts, address) - 1
-        for start in reversed(self.starts[max(i - 7, 0):i + 1]):
-            if address < start + max(self.sizes[start], 1):
-                return start
+        while i >= 0 and address < self.ends[i]:
+            if address < self.starts[i] + self.sizes[self.starts[i]]:
+                return self.starts[i]
+            i -= 1
         return None
 
     def add_unnamed(self, addresses):
         """Code that is called but that no function symbol covers"""
-        for address in sorted(addresses):
-            if self.function_at(address) is None:
-                name = self.labels.get(address, "code_%x" % address)
-                self.names[address].append(name)
-                self.sizes[address] = 0
-                self.show[address] = name
-                self.by_base[name].add(address)
-                self.starts = sorted(self.names)
+        for address in [a for a in sorted(addresses)
+                        if self.function_at(a) is None]:
+            name = self.labels.get(address, "code_%x" % address)
+            self.names[address].append(name)
+            self.sizes[address] = 0
+            self.show[address] = name
+            self.by_base[name].add(address)
         self.measure()
 
     def find(self, pattern):
@@ -210,8 +218,8 @@ class Firmware:
                        if fnmatch.fnmatchcase(base, pattern) for a in places)
         return self.by_base.get(pattern, set())
 
-    def read_code(self, lines):
-        """lines of objdump -d --no-show-raw-insn"""
+    def read_code(self, lines, entries=()):
+        """lines of objdump -d --no-show-raw-insn, addresses of handlers"""
         lines = list(lines)
         code, targets = set(), set()
         for line in lines:
@@ -223,9 +231,9 @@ class Firmware:
                 if target and BRANCH.match(m.group(2).split(".")[0]) and \
                         m.group(3) not in REGS:
                     targets.add(int(target.group(1), 16))
-        self.add_unnamed(targets & code)
+        self.add_unnamed((targets | set(entries)) & code)
 
-        function, end = None, 0
+        function, end, last = None, 0, (None, "", "")
         for line in lines:
             m = INSTRUCTION.match(line)
             if not m:
@@ -237,12 +245,18 @@ class Firmware:
                     not function <= address < end:
                 before, function = function, self.function_at(address)
                 if function is None:
+                    self.orphans += 1
                     continue
                 if before is not None and before < function < end:
                     # one function goes on into another
                     self.calls[before].add(function)
+                elif before is not None and function == address == end and \
+                        last[0] == before and not self.leaves(*last[1:]):
+                    self.falls[before] = function
                 end = function + self.sizes[function]
             operands = re.split(r"\s*[@;]", m.group(3) or "")[0].strip()
+            if not mnemonic.startswith("nop"):
+                last = function, mnemonic.split(".")[0], operands
             branch = BRANCH.match(mnemonic.split(".")[0])
             if branch:
                 self.read_branch(function, branch.group(1), operands)
@@ -252,7 +266,7 @@ class Firmware:
                     self.variable.add(function)
                 continue
             if mnemonic.startswith(("ldr", "mov")) and \
-                    re.match(r"pc, (?!\[(sp|pc)\b)(?!lr)", operands):
+                    re.match(r"pc, (?!\[sp\b)(?!lr)", operands):
                 # a switch can look like this: the .ci file tells
                 switch = re.match(r"pc, \[\w+, \w+, lsl #2\]$", operands)
                 (self.tables if switch else self.indirect)[function] += 1
@@ -276,6 +290,13 @@ class Firmware:
                 if targets:
                     self.indirect.pop(address, None)
                     self.calls[address] |= targets
+
+    @staticmethod
+    def leaves(name, operands):
+        """The last instruction of a function: does it go somewhere else?
+        A call at the end is one that does not come back"""
+        return name in ("b", "bl", "blx", "bx", "udf", "tbb", "tbh") or \
+            re.search(r"\bpc\b", operands) is not None
 
     def read_branch(self, function, kind, operands):
         target = TARGET.match(operands)
@@ -316,19 +337,21 @@ class Firmware:
                 self.places[address] |= places.get(name, set())
             if not sizes:
                 self.no_info.add(address)
+                if address in self.falls:
+                    self.calls[address].add(self.falls[address])
                 self.indirect[address] += self.tables[address]
                 self.frames[address] = self.taken[address]
                 continue
             # static functions of several files can share a name: the code
             # tells which one this is
-            if self.places[address]:
-                self.indirect[address] += self.tables[address]
             same = [s for s in sizes if s[0] == self.taken[address]]
-            size, kind = max(same or sizes)
+            if self.places[address] or not same:
+                self.indirect[address] += self.tables[address]
+            size = max(same or sizes)[0]
             # more in the code: arguments saved by a function with "...", which
             # GCC does not count, or the size is of another function
             self.frames[address] = max(size, self.taken[address])
-            if kind == "dynamic":
+            if any(kind == "dynamic" for _, kind in same or sizes):
                 self.variable.add(address)
 
 
@@ -405,14 +428,14 @@ class Graph:
             for group in self.order(entry):
                 members = frozenset(group)
                 recursive = len(group) > 1 or group[0] in self.callees(group[0])
-                loop = recursive and next(
-                    (l for l in self.loops if members <= set().union(*l[1])),
-                    None)
+                loop = recursive and max(
+                    (self.rounds(members, *loop) for loop in self.loops
+                     if members <= set().union(*loop[1])), default=None)
                 for function in group:
                     self.group[function] = \
                         members if recursive and not loop else None
                 if loop:
-                    self.limit(members, *loop)
+                    self.limit(members, loop[1])
                     self.done |= members
                     continue
                 for function in group:
@@ -429,15 +452,25 @@ class Graph:
                      if c not in skip), key=lambda b: b[0], default=(0, []))
         return self.fw.frames[function] + below[0], [function] + below[1]
 
-    def limit(self, members, times, turns):
-        """A recursion with a known depth: all of it, then the deepest exit"""
-        largest = [max(turn & members, key=lambda f: (self.fw.frames[f], f))
-                   for turn in turns if turn & members]
-        total = times * sum(self.fw.frames[f] for f in largest)
+    def rounds(self, members, times, turns):
+        """(bytes, [functions]) of a recursion with a known depth"""
+        chain = []
+        for turn in turns:
+            # the parts that GCC split off a function run on top of it
+            parts = defaultdict(list)
+            for function in sorted(turn & members):
+                parts[self.fw.show[function]].append(function)
+            chain += max(parts.values(), default=[],
+                         key=lambda p: sum(self.fw.frames[f] for f in p))
+        return times * sum(self.fw.frames[f] for f in chain), chain * times
+
+    def limit(self, members, chain):
+        """All rounds of a recursion, then the deepest exit"""
+        total = sum(self.fw.frames[f] for f in chain)
         below = max((self.best[c] for f in members for c in self.callees(f)
                      if c not in members), key=lambda b: b[0], default=(0, []))
         for function in members:
-            self.best[function] = total + below[0], largest * times + below[1]
+            self.best[function] = total + below[0], chain + below[1]
 
     def search(self, entry, members):
         """The deepest chain in a recursion that has each function once"""
@@ -519,7 +552,6 @@ def entry(graph, places):
 
 def report(firmware, config, vectors=()):
     missing = set()
-    firmware.add_unnamed(v & ~1 for v in vectors if v & 1)
     edges, find = expand(firmware, config, missing)
     always = set().union(*(find(n) for n in config.get("never", {})), set())
     loops = [(loop["times"], [set(find(name)) for name in loop["of"]])
@@ -570,7 +602,7 @@ def report(firmware, config, vectors=()):
                 graph.reach(entries[-1:]) | set(outer)):
             item["switch"] = config.get("task_switch_no_fpu", item["switch"])
         item["need"] = (sum(firmware.frames[f] for f in outer) + deepest +
-                        item["switch"])
+                        item["switch"] + config.get("unusable", 0))
         item["spare"] = item["stack"] - item["need"]
 
     interrupts = config.get("interrupts")
@@ -580,7 +612,8 @@ def report(firmware, config, vectors=()):
         graph = graph_of(interrupts)
         boot = entry(graph, find(interrupts["boot"]))
         handlers = sorted(
-            set(v & ~1 for v in vectors if v & 1) - graph.never -
+            set(filter(None, (firmware.function_at(v & ~1)
+                              for v in vectors if v & 1))) - graph.never -
             set(find("Reset_Handler")))
         rows = sorted(((graph.deepest(h), h) for h in handlers),
                       key=lambda r: -r[0][0])
@@ -602,6 +635,12 @@ def report(firmware, config, vectors=()):
     result["not_in_firmware"] = sorted(missing)
     result["functions"] = len(firmware.names)
     result["without_info"] = len(firmware.no_info)
+    result["outside"] = firmware.orphans
+    # for a look at what the config resolves, in case GCC inlines other calls
+    result["followed"] = {
+        firmware.show[f]: sorted(set(
+            os.path.basename(p).split(":")[0] for p in firmware.places[f]))
+        for f in sorted(edges) if firmware.indirect.get(f)}
     return result
 
 
@@ -609,7 +648,8 @@ def verdict(item, config):
     if item.get("need") is None:
         return "?? " + item.get("error", "")
     text = "OVER" if item["spare"] < 0 else \
-        "tight" if item["spare"] < config.get("tight", 0) else "ok"
+        "tight" if 100 * item["spare"] < config.get("tight", 0) * \
+        item["stack"] else "ok"
     if item["at_least"]:
         return text + ", needs at least this"
     if 100 * item["spare"] > config.get("large", 100) * item["stack"]:
@@ -627,8 +667,10 @@ def print_report(result, config):
         print("%-12s %7s %7s %7s  %s" % (
             name, *("?" if v is None else v for v in values),
             verdict(item, config)))
-    print("\nbytes, a task switch included; %d functions, %d measured from "
-          "their code" % (result["functions"], result["without_info"]))
+    print("\nbytes, with a task switch and the %d that FreeRTOS skips; %d "
+          "functions, %d measured from their code; %d instructions outside of "
+          "any function" % (config.get("unusable", 0), result["functions"],
+                            result["without_info"], result["outside"]))
     for name, item in rows:
         if item.get("need") is None:
             continue
@@ -640,8 +682,8 @@ def print_report(result, config):
             for handler in item["handlers"][:config["interrupts"]["levels"]]:
                 print("  %6d  %s" % (handler["bytes"], handler["name"]))
             print("start-up:")
-        for function, size in item.get("chain", item.get("boot_chain")):
-            print("  %6d  %s" % (size, function))
+        for line in chain_lines(item.get("chain", item.get("boot_chain"))):
+            print(line)
         if item["recursive"]:
             print("recursion, each function counted %s once: %s" %
                   ("at most" if not item["search_cut"] else
@@ -664,18 +706,45 @@ def print_report(result, config):
               "built): %s" % ", ".join(result["not_in_firmware"]))
 
 
+def short(name):
+    """C++ templates can take several lines"""
+    return name if len(name) < 80 else name[:50] + "..." + name[-26:]
+
+
+def chain_lines(chain):
+    """One line per function, and one for the rounds of a recursion"""
+    lines, i = [], 0
+    while i < len(chain):
+        span, times = 1, 1
+        for n in range(1, 5):
+            k = 1
+            while chain[i:i + n] == chain[i + k * n:i + (k + 1) * n]:
+                k += 1
+            if k > 1:
+                span, times = n, k
+                break
+        for name, size in chain[i:i + span]:
+            lines.append("  %6d  %s%s" % (
+                size * times, short(name),
+                "  (%d times)" % times if times > 1 else ""))
+        i += span * times
+    return lines
+
+
 def shorten(names, count):
-    names = list(dict.fromkeys(names))
+    names = [short(n) for n in dict.fromkeys(names)]
     more = len(names) - count
     return ", ".join(names[:count]) + (", +%d" % more if more > 0 else "")
 
 
-def gate(result):
+def gate(result, config):
     """The tasks that need more than they have, or that were not measured"""
     items = [(t["name"], t) for t in result["tasks"]]
+    complete = [t["name"] for t in config["tasks"] if t.get("complete")]
     items.append(("interrupts", result["interrupts"] or {}))
     return [name for name, item in items
-            if item.get("need") is None or item["spare"] < 0]
+            if item.get("need") is None or item["spare"] < 0 or
+            (name in complete and item["at_least"])]
 
 
 def read_vectors(lines):
@@ -726,23 +795,24 @@ def main():
     with open(args.config, encoding="utf-8") as f:
         config = json.load(f)
     firmware = Firmware(objdump("-t"), demangle)
-    firmware.read_code(objdump("-d", "--no-show-raw-insn"))
+    vectors = read_vectors(objdump("-s", "-j", ".isr_vector"))
+    firmware.read_code(objdump("-d", "--no-show-raw-insn"),
+                       [v & ~1 for v in vectors if v & 1])
     if not firmware.calls or not firmware.taken:
         sys.exit("no calls found: is this the output of objdump for ARM?")
     texts = list(ci_files(args.ci, config.get("skip_dirs", [])))
     if not texts:
         sys.exit("no .ci file: build with -DSTACK_USAGE=ON")
     firmware.read_ci(texts)
-    result = report(firmware, config,
-                    read_vectors(objdump("-s", "-j", ".isr_vector")))
+    result = report(firmware, config, vectors)
     print_report(result, config)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1)
-    over = gate(result)
+    over = gate(result, config)
     if args.gate and over:
         print("\nnot enough stack, or not measured: " + ", ".join(over))
-        sys.exit(2)
+        sys.exit(3)
 
 
 if __name__ == "__main__":
