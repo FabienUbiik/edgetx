@@ -33,7 +33,8 @@
 
 #if !defined(DEBUG)
 #if defined(RADIO_TX16S)
-// The most that it needs (tools/stack_usage.py) and 25% to spare
+// The most that it needs (tools/stack_usage.py) and 25% to spare. Measured
+// with the default build options: check again when these change
 #define MIXER_STACK_SIZE       394
 #else
 #define MIXER_STACK_SIZE       400
@@ -57,8 +58,8 @@
 
 // only consumed with CLI build option
 #if defined(RADIO_TX16S) && !defined(DEBUG)
-// The most that it needs (tools/stack_usage.py) and 25% to spare. The commands
-// of the debug builds are not counted in that
+// The most that it needs (tools/stack_usage.py) and 25% to spare. As for
+// the mixer, with the default options. Debug builds have more commands
 #define CLI_STACK_SIZE         668
 #else
 #define CLI_STACK_SIZE         1024
