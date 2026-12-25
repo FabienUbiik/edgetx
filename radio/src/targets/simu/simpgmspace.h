@@ -52,6 +52,9 @@ void stopEepromThread();
 void simuMain();
 
 void simuFatfsSetPaths(const char * sdPath, const char * settingsPath);
+// Space left on the card for the tests: as with FatFs, a write that does not
+// fit stores what it can and returns FR_OK
+void simuFatfsSetFreeBytes(unsigned int bytes);
 
 std::string simuFatfsGetCurrentPath();
 std::string simuFatfsGetRealPath(const std::string &p);

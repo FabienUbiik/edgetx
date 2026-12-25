@@ -17,6 +17,7 @@
 // when it was loaded with "manuallyEdited: 1" and a valid checksum (as a
 // third-party editor, or a hand edit that drops the checksum line, produces).
 
+#include <climits>
 #include <filesystem>
 #include <memory>
 
@@ -49,6 +50,7 @@ class RadioSettingsFsTest : public ::testing::Test
 
   void TearDown() override
   {
+    simuFatfsSetFreeBytes(UINT_MAX);
     simuFatfsSetPaths(TESTS_PATH, nullptr);
     memclear(&g_eeGeneral, sizeof(g_eeGeneral));
 
@@ -109,4 +111,22 @@ TEST_F(RadioSettingsFsTest, ValidChecksumWithManuallyEditedSurvivesSave)
   ASSERT_EQ(writeGeneralSettings(), nullptr);
   EXPECT_EQ(validateRadioYaml(), ChecksumResult::Success)
       << "radio.yml would be renamed to radio_error.yml on next boot";
+}
+
+TEST_F(RadioSettingsFsTest, FullCardKeepsTheSettings)
+{
+  ASSERT_EQ(writeGeneralSettings(), nullptr);
+
+  // full from the start, within the checksum line, and in the middle
+  for (unsigned int room : {0, 5, 9, 200}) {
+    simuFatfsSetFreeBytes(room);
+    EXPECT_NE(writeGeneralSettings(), nullptr) << room << " bytes left";
+    simuFatfsSetFreeBytes(UINT_MAX);
+
+    EXPECT_EQ(validateRadioYaml(), ChecksumResult::Success)
+        << "radio.yml lost with " << room << " bytes left";
+    EXPECT_FALSE(fs::exists(scratchDir / "RADIO" / "radio_new.yml"));
+  }
+
+  ASSERT_EQ(writeGeneralSettings(), nullptr);
 }
