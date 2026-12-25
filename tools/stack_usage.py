@@ -43,8 +43,10 @@ The config (JSON):
   edges        function with a call through a pointer: what it can call. The
                names have no arguments, * and ? are allowed for what is called.
                A name that is not in the firmware leaves the call unresolved
-  recursion    function that can call itself: how often it can be in one chain.
-               All functions of the recursion have to be named
+  recursion    list of loops of calls: "of" are the functions, one after the
+               other, and "times" how often a chain can go round. A name with *
+               or ? stands for one function of several, the largest. All
+               functions of the recursion have to be named
   largest      function with a variable size: the most bytes of that part
   never        functions that never run, and why
 """
@@ -166,6 +168,7 @@ class Firmware:
         self.calls = defaultdict(set)
         self.indirect = defaultdict(int)  # calls through a pointer
         self.taken = defaultdict(int)     # what its code takes
+        self.tables = defaultdict(int)  # jumps that can be a switch
         self.largest = {}   # variable size: the most, from the config
         self.float = set()  # functions that use the registers of the FPU
         self.variable = set()
@@ -250,7 +253,9 @@ class Firmware:
                 continue
             if mnemonic.startswith(("ldr", "mov")) and \
                     re.match(r"pc, (?!\[(sp|pc)\b)(?!lr)", operands):
-                self.indirect[function] += 1
+                # a switch can look like this: the .ci file tells
+                switch = re.match(r"pc, \[\w+, \w+, lsl #2\]$", operands)
+                (self.tables if switch else self.indirect)[function] += 1
                 continue
             if re.match(r"sp, (sp, )?(?!r7\b|fp\b|sp\b)[a-z]", operands) and \
                     mnemonic.startswith("mov"):
@@ -278,7 +283,9 @@ class Firmware:
             address = int(target.group(1), 16)
             target = self.function_at(address)
             # a jump inside a function is no call, a call to itself is one
-            inside = target == function and kind != "bl"
+            # (libgcc has parts of a function that it calls)
+            inside = target == function and (
+                kind not in ("bl", "blx") or address != function)
             # nor is the jump back from the part that rarely runs
             back = address != target and any(
                 ".cold" in n for n in self.names[function])
@@ -309,10 +316,13 @@ class Firmware:
                 self.places[address] |= places.get(name, set())
             if not sizes:
                 self.no_info.add(address)
+                self.indirect[address] += self.tables[address]
                 self.frames[address] = self.taken[address]
                 continue
             # static functions of several files can share a name: the code
             # tells which one this is
+            if self.places[address]:
+                self.indirect[address] += self.tables[address]
             same = [s for s in sizes if s[0] == self.taken[address]]
             size, kind = max(same or sizes)
             # more in the code: arguments saved by a function with "...", which
@@ -325,11 +335,11 @@ class Firmware:
 class Graph:
     """The calls that one task can make"""
 
-    def __init__(self, firmware, edges, never, depth=None, unused=()):
+    def __init__(self, firmware, edges, never, loops=(), unused=()):
         self.fw = firmware
         self.edges = edges
         self.never = never
-        self.depth = depth or {}  # function: how often it can be in a chain
+        self.loops = loops        # [(times, [functions that take turns])]
         self.unused = unused      # functions whose pointer is not called
         self.best = {}
         self.group = {}   # function: its recursion, None without one
@@ -395,12 +405,14 @@ class Graph:
             for group in self.order(entry):
                 members = frozenset(group)
                 recursive = len(group) > 1 or group[0] in self.callees(group[0])
-                limited = recursive and all(f in self.depth for f in group)
+                loop = recursive and next(
+                    (l for l in self.loops if members <= set().union(*l[1])),
+                    None)
                 for function in group:
                     self.group[function] = \
-                        members if recursive and not limited else None
-                if limited:
-                    self.limit(members)
+                        members if recursive and not loop else None
+                if loop:
+                    self.limit(members, *loop)
                     self.done |= members
                     continue
                 for function in group:
@@ -417,16 +429,15 @@ class Graph:
                      if c not in skip), key=lambda b: b[0], default=(0, []))
         return self.fw.frames[function] + below[0], [function] + below[1]
 
-    def limit(self, members):
+    def limit(self, members, times, turns):
         """A recursion with a known depth: all of it, then the deepest exit"""
-        chain = [f for f in sorted(members) for _ in range(self.depth[f])]
-        total = sum(self.fw.frames[f] for f in chain)
+        largest = [max(turn & members, key=lambda f: (self.fw.frames[f], f))
+                   for turn in turns if turn & members]
+        total = times * sum(self.fw.frames[f] for f in largest)
         below = max((self.best[c] for f in members for c in self.callees(f)
                      if c not in members), key=lambda b: b[0], default=(0, []))
         for function in members:
-            first = [function] + [f for f in chain if f != function] + \
-                [function] * (self.depth[function] - 1)
-            self.best[function] = total + below[0], first + below[1]
+            self.best[function] = total + below[0], largest * times + below[1]
 
     def search(self, entry, members):
         """The deepest chain in a recursion that has each function once"""
@@ -511,8 +522,8 @@ def report(firmware, config, vectors=()):
     firmware.add_unnamed(v & ~1 for v in vectors if v & 1)
     edges, find = expand(firmware, config, missing)
     always = set().union(*(find(n) for n in config.get("never", {})), set())
-    depth = {f: times for name, times in config.get("recursion", {}).items()
-             for f in find(name)}
+    loops = [(loop["times"], [set(find(name)) for name in loop["of"]])
+             for loop in config.get("recursion", [])]
     for name, most in config.get("largest", {}).items():
         for function in find(name):
             firmware.largest[function] = most
@@ -521,7 +532,7 @@ def report(firmware, config, vectors=()):
     def graph_of(item):
         never = always.union(*(find(n) for n in item.get("never", {})))
         unused = set().union(*(find(n) for n in item.get("unused", {})))
-        return Graph(firmware, edges, never, depth, unused)
+        return Graph(firmware, edges, never, loops, unused)
     result = {"tasks": [], "interrupts": None}
 
     def chain_of(graph, functions):

@@ -326,6 +326,19 @@ class Doubts(unittest.TestCase):
         self.assertFalse(r["tasks"][0]["at_least"])
         self.assertEqual(r["not_in_firmware"], [])
 
+    def test_switch_that_looks_like_a_pointer(self):
+        jump = ["push {r4, lr}", "ldr.w pc, [r2, r3, lsl #2]"]
+        call = ('edge: { sourcename: "a.cpp:_ZL9mixerTaskv" targetname: '
+                '"__indirect_call" label: "a.cpp:1:2" }')
+        for size, more, doubt in ((8, [], False), (None, [], True),
+                                  (8, [call], True)):
+            c = Code()
+            mixer(c)
+            c.add("_ZL9mixerTaskv", jump, size)
+            c.ci += more
+            t = report(c.firmware(), config())["tasks"][0]
+            self.assertEqual(t["at_least"], doubt)
+
     def test_name_that_is_gone_leaves_the_call_unresolved(self):
         for names, need in ((["gone"], 208), (["Drv_a::send", "gone"], 232),
                             ([], 208)):
@@ -389,14 +402,18 @@ class Doubts(unittest.TestCase):
         c.add("b", ["sub sp, #60", "bl @a", "bl @b"], 60)
         c.add("leaf", ["sub sp, #100", "bx lr"], 100)
         c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @b"], 8)
-        t = report(c.firmware(), config(recursion={"a": 2, "b": 3}))
-        t = t["tasks"][0]
-        self.assertEqual(t["need"], 200 + 8 + 3 * 60 + 2 * 40 + 100)
+        loop = [{"times": 3, "of": ["?"]}]
+        t = report(c.firmware(), config(recursion=loop))["tasks"][0]
+        self.assertEqual(t["need"], 200 + 8 + 3 * 60 + 100)
+        loop = [{"times": 9, "of": ["leaf"]}, {"times": 3, "of": ["b", "a"]}]
+        t = report(c.firmware(), config(recursion=loop))["tasks"][0]
+        self.assertEqual(t["need"], 200 + 8 + 3 * (60 + 40) + 100)
         self.assertEqual(t["need"], 200 + sum(f[1] for f in t["chain"]))
         self.assertEqual(t["chain"][1][0], "b")
         self.assertFalse(t["at_least"])
         # one of them without a limit: not known
-        t = report(c.firmware(), config(recursion={"b": 3}))["tasks"][0]
+        loop = [{"times": 3, "of": ["b"]}]
+        t = report(c.firmware(), config(recursion=loop))["tasks"][0]
         self.assertEqual(t["need"], 200 + 8 + 60 + 40 + 100)
         self.assertTrue(t["at_least"])
 
@@ -427,6 +444,15 @@ class Doubts(unittest.TestCase):
             c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @deep"], 8)
             t = report(c.firmware(), config(task_switch_no_fpu=72))
             self.assertEqual(t["tasks"][0]["need"], need, code)
+
+    def test_function_that_calls_a_part_of_itself(self):
+        c = Code()
+        mixer(c)
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @_ZL9mixerTaskv+12",
+                                 "pop {r4, pc}", "bx lr"], 8)
+        t = report(c.firmware(), config())["tasks"][0]
+        self.assertEqual(t["recursive"], [])
+        self.assertEqual(t["need"], 208)
 
     @staticmethod
     def graph(frames, calls):
