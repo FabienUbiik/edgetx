@@ -5,7 +5,7 @@ project(EdgeTX)
 set(VERSION_MAJOR "2")
 set(VERSION_MINOR "12")
 set(VERSION_REVISION "6")
-set(VERSION_TL "1") # TL build of this EdgeTX version: bump for every release
+set(VERSION_TL "2") # TL build of this EdgeTX version: bump for every release
 set(CODENAME "Queen Anne's Revenge")
 string(TIMESTAMP BUILD_YEAR "%Y")
 
