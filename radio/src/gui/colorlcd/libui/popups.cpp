@@ -21,6 +21,8 @@
 
 #include "popups.h"
 
+#include <atomic>
+
 #include "edgetx.h"
 #include "lvgl/src/hal/lv_hal_tick.h"
 #include "os/sleep.h"
@@ -77,26 +79,27 @@ void POPUP_WARNING(const char* message, const char* info)
 static const char* ui_popup_title = nullptr;
 static const char* ui_popup_msg = nullptr;
 static const char* ui_popup_info = nullptr;
-static bool ui_popup_active = false;
+// Written last and read first: the other task must not see half of a popup
+static std::atomic<bool> ui_popup_active(false);
 
 // Allow UI task to show a popup deferred from another task.
 void show_ui_popup()
 {
-  if (ui_popup_active) {
+  if (ui_popup_active.load(std::memory_order_acquire)) {
     _run_popup_dialog(ui_popup_title, ui_popup_msg, ui_popup_info);
-    ui_popup_active = false;
+    ui_popup_active.store(false, std::memory_order_release);
   }
 }
 
 bool POPUP_WARNING_ON_UI_TASK(const char* message, const char* info)
 {
   // if already in a popup, ignore call
-  if (ui_popup_active) return false;
+  if (ui_popup_active.load(std::memory_order_acquire)) return false;
 
   ui_popup_title = "Warning";
   ui_popup_msg = message;
   ui_popup_info = info;
-  ui_popup_active = true;
+  ui_popup_active.store(true, std::memory_order_release);
 
   return true;
 }
