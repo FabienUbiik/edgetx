@@ -80,6 +80,14 @@ set(FIRMWARE_C_FLAGS_DEBUG "-g" CACHE STRING "Additional flags for firmware targ
 set(FIRMWARE_CXX_FLAGS "" CACHE STRING "Additional flags for firmware target c++ compiler (note: all CMAKE_CXX_FLAGS[_*] are ignored for firmware/bootloader).")
 set(FIRMWARE_CXX_FLAGS_DEBUG "-g" CACHE STRING "Additional flags for firmware target (Debug config) c++ compiler (note: CMAKE_CXX_FLAGS_DEBUG is ignored for firmware/bootloader).")
 
+option(STACK_USAGE "Write what each function takes from the stack, for tools/stack_usage.py" OFF)
+if(STACK_USAGE AND NOT NATIVE_BUILD)
+  # .su files, and the same with the linker names and the calls in .ci files.
+  # They do not change the code
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fstack-usage>
+                      $<$<COMPILE_LANGUAGE:C,CXX>:-fcallgraph-info=su>)
+endif()
+
 set(THIRDPARTY_DIR thirdparty)
 set(LUA_DIR ${THIRDPARTY_DIR}/Lua/src)
 set(RTOS_DIR ${THIRDPARTY_DIR}/FreeRTOS)
@@ -648,6 +656,10 @@ endif()
 
 add_executable(firmware ${SRC})
 link_libraries(firmware -lstdc++)
+if(STACK_USAGE AND NOT NATIVE_BUILD)
+  # the drivers are built with -flto: their files are written by the link
+  target_link_options(firmware PRIVATE -fstack-usage -fcallgraph-info=su)
+endif()
 add_dependencies(firmware ${RADIO_DEPENDENCIES})
 set_target_properties(firmware PROPERTIES EXCLUDE_FROM_ALL TRUE)
 

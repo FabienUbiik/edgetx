@@ -1,0 +1,516 @@
+{
+  "task_switch": 208,
+  "task_switch_no_fpu": 72,
+  "unusable": 8,
+  "tight": 5,
+  "large": 25,
+  "skip_dirs": ["bootloader"],
+  "tasks": [
+    {
+      "name": "mixer",
+      "stack": "mixerStack",
+      "chain": [
+        "_task_stub",
+        "mixerTask"
+      ],
+      "unused": {
+        "async_call": "only before the scheduler runs, then the timer task does it",
+        "gyroWakeup": "no gyro on this board, the pointer is null",
+        "operator new": "only a handler for a full memory, none is set"
+      },
+      "complete": true
+    },
+    {
+      "name": "audio",
+      "stack": "audioStack",
+      "chain": [
+        "_task_stub",
+        "audioTask"
+      ],
+      "complete": true
+    },
+    {
+      "name": "timers",
+      "stack": "uxTimerTaskStack",
+      "chain": [
+        "prvTimerTask"
+      ],
+      "unused": {
+        "async_call": "only before the scheduler runs",
+        "operator new": "only a handler for a full memory, none is set"
+      }
+    },
+    {
+      "name": "menus",
+      "stack": "menusStack",
+      "chain": [
+        "_task_stub",
+        "menusTask"
+      ]
+    },
+    {
+      "name": "cli",
+      "stack": "cliStack",
+      "chain": [
+        "_task_stub",
+        "cliTask"
+      ],
+      "complete": true,
+      "unused": {
+        "stm32_i2c_init": "no power pin for the I2C buses of this board, the pointer is null",
+        "async_call": "only before the scheduler runs",
+        "operator new": "only a handler for a full memory, none is set"
+      }
+    },
+    {
+      "name": "idle",
+      "stack": "uxIdleTaskStack",
+      "chain": [
+        "prvIdleTask"
+      ],
+      "complete": true
+    }
+  ],
+  "interrupts": {
+    "stack": ["_main_stack_start", "_estack"],
+    "boot": "main",
+    "levels": 8,
+    "frame": 108,
+    "never": {
+      "runFatalErrorScreen": "only on a board with another processor or revision, which stops there"
+    },
+    "unused": {
+      "async_call_isr": "only before the scheduler runs, then the timer task does it",
+      "stm32_i2c_init": "no power pin for the I2C buses of this board, the pointer is null",
+      "VCP_Control_FS": "nothing sets baudRateCb"
+    }
+  },
+  "recursion": [
+    {
+      "why": "the whole part of a number with decimals, then a thousandth of it each time: 4 for 32 bits, and one to spare",
+      "times": 5,
+      "of": [
+        "playNumber",
+        "??_playNumber"
+      ]
+    },
+    {
+      "why": "the internal module restarts the external one, which restarts none",
+      "times": 2,
+      "of": [
+        "_deinit_module",
+        "pulsesRestartModuleUnsafe",
+        "pxx1DeInit"
+      ]
+    },
+    {
+      "why": "a map with one entry per protocol of a multi-protocol module, 256 at most: twice log2 of it",
+      "times": 16,
+      "of": [
+        "std::_Rb_tree<int, *::_M_erase"
+      ]
+    },
+    {
+      "why": "twice log2 of the 256 protocols, and the first call",
+      "times": 17,
+      "of": [
+        "std::__introsort_loop<*MultiRfProtocols::*"
+      ]
+    }
+  ],
+  "largest": {
+    "MultiRfProtocols::RfProto::fillSubProtoList": 256
+  },
+  "never": {
+    "__cxa_throw": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "__cxa_rethrow": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "__cxa_end_cleanup": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "__cxa_begin_catch": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "_Unwind_Resume": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "std::terminate": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "__cxxabiv1::__terminate": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "std::__throw_*": "only after a C++ exception. The firmware is built without them and catches none: the radio stops",
+    "abort": "the radio stops"
+  },
+  "edges": {
+    "__mktime_internal": ["__localtime_r"],
+    "_adc_chain_conversions": ["adc_done_isr"],
+    "_deinit_driver": [
+      "stm32_serial_deinit",
+      "stm32_softserial_tx_deinit",
+      "stm32_softserial_rx_deinit",
+      "module_timer_deinit"
+    ],
+    "_deinit_module": [
+      "pxx1DeInit",
+      "pxx2DeInit",
+      "multiDeInit",
+      "crossfireDeInit",
+      "ghostDeInit",
+      "ppmDeInit",
+      "sbusDeInit",
+      "dsmDeInit",
+      "afhds3::deinitModule",
+      "_intmodule_heartbeat_deinit"
+    ],
+    "_fill_pulses": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
+    "_fs_send_cmd": ["stm32_serial_send_buffer"],
+    "gpsSendFrameNMEA": ["stm32_serial_send_byte", "usbSerialPutc"],
+    "_half_duplex_input": ["_set_sport_input"],
+    "_half_duplex_output": ["_set_sport_input"],
+    "_init_module": [
+      "pxx1Init",
+      "pxx2Init",
+      "multiInit",
+      "crossfireInit",
+      "ghostInit",
+      "ppmInit",
+      "sbusInit",
+      "dsm2Init",
+      "dsmpInit",
+      "afhds3::initModule",
+      "_intmodule_heartbeat_init"
+    ],
+    "_init_serial_driver": [
+      "stm32_serial_init",
+      "stm32_softserial_tx_init",
+      "stm32_softserial_rx_init",
+      "stm32_serial_hw_option"
+    ],
+    "_poll_frame": [
+      "stm32_serial_copy_rx_buffer",
+      "crossfireProcessFrame",
+      "stm32_serial_send_byte",
+      "usbSerialPutc"
+    ],
+    "_soft_irq_trigger": ["stm32_serial_get_buffered_bytes"],
+    "_sp_Tx": ["stm32_serial_send_byte", "stm32_softserial_tx_send_byte"],
+    "_svfprintf_r": ["__ascii_mbtowc"],
+    "_timer_cb": [
+      "_timer_10ms_cb",
+      "telemetryTimerCb",
+      "loggingTimerCb",
+      "MultiRfProtocols::timerCb"
+    ],
+    "_usart_isr_handler": [
+      "_on_rx_fifo",
+      "_on_send_fifo",
+      "_on_send_single_buffer",
+      "flysky_gimbal_loop",
+      "pxx1SportSensorPolling",
+      "_crsf_intmodule_frame_received",
+      "_soft_irq_trigger",
+      "sbusFrameReceived",
+      "_set_sport_input"
+    ],
+    "_wcrtomb_r": ["__ascii_wctomb"],
+    "_wcsnrtombs_l": ["__ascii_wctomb"],
+    "adcInit": ["adc_init"],
+    "adcRead": ["adc_start_read", "adc_wait_completion"],
+    "afhds3::Transport::sendBuffer": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
+    "audioTimerCountdown": ["??_playNumber", "??_playDuration"],
+    "cliGetBaudRate": ["usbSerialBaudRate", "stm32_serial_get_baudrate"],
+    "cliPutc": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliReadSD": ["sdio_read", "sdio_ioctl", "usbSerialPutc", "stm32_serial_send_byte"],
+    "cliReceiveData": ["cliDefaultRx", "_sp_Tx"],
+    "cliSerialCrlf": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliSerialPassthrough": [
+      "spModuleInit",
+      "spExtModuleSportInit",
+      "spExtModulePpmInit",
+      "spGimbalInit",
+      "spModuleDeInit",
+      "spExtModuleDeInit",
+      "spGimbalDeInit",
+      "usbSerialBaudRate",
+      "stm32_serial_get_baudrate",
+      "stm32_serial_set_baudrate",
+      "stm32_serial_get_byte",
+      "stm32_softserial_rx_get_byte",
+      "usbSerialPutc",
+      "stm32_serial_send_byte"
+    ],
+    "cliSerialPrintf": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliSet": ["_internal_module_set_bootcmd"],
+    "cliTask": [
+      "cliBeep",
+      "cliGps",
+      "cliLs",
+      "cliRead",
+      "cliReadSD",
+      "cliTestSD",
+      "cliPlay",
+      "cliReboot",
+      "cliSet",
+      "cliSerialPassthrough",
+      "cliHelp",
+      "cliResetGT911",
+      "cliTriggerEM",
+      "usbSerialPutc",
+      "stm32_serial_send_byte"
+    ],
+    "cliTestSD": ["sdio_read", "sdio_ioctl", "usbSerialPutc", "stm32_serial_send_byte"],
+    "cn_playDuration": ["cn_playNumber"],
+    "cn_playNumber": ["cn_playNumber"],
+    "crossfireInit": ["stm32_serial_set_idle_cb"],
+    "crossfireSendPulses": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
+    "cz_playDuration": ["cz_playNumber"],
+    "cz_playNumber": ["cz_playNumber"],
+    "da_playDuration": ["da_playNumber"],
+    "da_playNumber": ["da_playNumber"],
+    "dbgSerialPrintf": [
+      "stm32_serial_send_byte",
+      "stm32_softserial_tx_send_byte",
+      "usbSerialPutc"
+    ],
+    "de_playDuration": ["de_playNumber"],
+    "de_playNumber": ["de_playNumber"],
+    "disk_cache_read": ["sdio_read", "sdio_ioctl"],
+    "disk_cache_write": ["sdio_write"],
+    "disk_initialize": ["sdio_initialize"],
+    "disk_ioctl": ["sdio_ioctl"],
+    "disk_read": ["disk_cache_read"],
+    "disk_status": ["sdio_status"],
+    "disk_write": ["disk_cache_write"],
+    "DiskCache::getSectors": ["sdio_ioctl"],
+    "DiskCache::read": ["sdio_read", "sdio_ioctl"],
+    "DiskCache::write": ["sdio_write"],
+    "DiskCacheBlock::fill": ["sdio_read"],
+    "DMA2_Stream3_IRQHandler": [
+      "SD_DMAReceiveCplt",
+      "SD_DMATransmitCplt",
+      "SD_DMAError",
+      "SD_DMARxAbort",
+      "SD_DMATxAbort"
+    ],
+    "dsm2SendPulses": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
+    "dsmpSendPulses": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
+    "en_playDuration": ["en_playNumber"],
+    "en_playNumber": ["en_playNumber"],
+    "es_playDuration": ["es_playNumber"],
+    "es_playNumber": ["es_playNumber"],
+    "evalTimers": ["??_playDuration"],
+    "EXTI15_10_IRQHandler": ["rotaryEncoderStartDelay", "trigger_intmodule_heartbeat"],
+    "EXTI2_IRQHandler": ["_gt911_exti_isr"],
+    "EXTI4_IRQHandler": ["_crsf_extmodule_frame_received"],
+    "EXTI9_5_IRQHandler": ["_softserial_exti"],
+    "flysky_gimbal_deinit": ["stm32_serial_deinit"],
+    "flysky_gimbal_init_uart": ["stm32_serial_init", "stm32_serial_set_idle_cb"],
+    "flysky_gimbal_loop": ["stm32_serial_get_byte"],
+    "flysky_gimbal_start_read": ["stm32_serial_send_buffer"],
+    "fr_playDuration": ["fr_playNumber"],
+    "fr_playNumber": ["fr_playNumber"],
+    "ghostSendPulses": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
+    "HAL_PCD_DataOutStageCallback": ["USBD_CDC_EP0_RxReady", "USBD_CDC_DataOut", "USBD_MSC_DataOut"],
+    "he_playDuration": ["he_playNumber"],
+    "he_playNumber": ["he_playNumber"],
+    "hu_playDuration": ["hu_playNumber"],
+    "hu_playNumber": ["hu_playNumber"],
+    "it_playDuration": ["it_playNumber"],
+    "it_playNumber": ["it_playNumber"],
+    "jp_playDuration": ["jp_playNumber"],
+    "jp_playNumber": ["jp_playNumber"],
+    "ko_playDuration": ["ko_playNumber"],
+    "ko_playNumber": ["ko_playNumber"],
+    "modulePortDeInit": [
+      "stm32_serial_deinit",
+      "stm32_softserial_tx_deinit",
+      "stm32_softserial_rx_deinit",
+      "module_timer_deinit"
+    ],
+    "modulePortDeInitRxPort": ["stm32_serial_deinit", "stm32_softserial_rx_deinit"],
+    "modulePortInitSerial": [
+      "stm32_serial_init",
+      "stm32_softserial_tx_init",
+      "stm32_softserial_rx_init",
+      "stm32_serial_hw_option"
+    ],
+    "modulePortInitTimer": ["module_timer_init"],
+    "modulePortSerialTxCompleted": ["stm32_serial_tx_completed", "stm32_softserial_tx_completed"],
+    "modulePortSetPower": ["_internal_module_set_pwr", "_external_module_set_pwr"],
+    "modulePortTimerTxCompleted": ["module_timer_tx_complete"],
+    "multiSendPulses": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
+    "nl_playDuration": ["nl_playNumber"],
+    "nl_playNumber": ["nl_playNumber"],
+    "OTG_FS_IRQHandler": [
+      "USBD_CDC_DeInit",
+      "USBD_MSC_DeInit",
+      "USBD_HID_DeInit",
+      "USBD_FS_DeviceDescriptor",
+      "USBD_FS_LangIDStrDescriptor",
+      "USBD_FS_ManufacturerStrDescriptor",
+      "USBD_FS_ProductStrDescriptor",
+      "USBD_FS_SerialStrDescriptor",
+      "USBD_FS_ConfigStrDescriptor",
+      "USBD_FS_InterfaceStrDescriptor",
+      "USBD_CDC_GetHSCfgDesc",
+      "USBD_CDC_GetFSCfgDesc",
+      "USBD_CDC_GetOtherSpeedCfgDesc",
+      "USBD_CDC_GetDeviceQualifierDescriptor",
+      "USBD_MSC_GetHSCfgDesc",
+      "USBD_MSC_GetFSCfgDesc",
+      "USBD_MSC_GetOtherSpeedCfgDesc",
+      "USBD_MSC_GetDeviceQualifierDescriptor",
+      "USBD_HID_GetHSCfgDesc",
+      "USBD_HID_GetFSCfgDesc",
+      "USBD_HID_GetOtherSpeedCfgDesc",
+      "USBD_HID_GetDeviceQualifierDesc",
+      "USBD_CDC_DataIn",
+      "USBD_MSC_DataIn",
+      "USBD_HID_DataIn",
+      "USBD_CDC_EP0_RxReady",
+      "USBD_CDC_DataOut",
+      "USBD_MSC_DataOut",
+      "USBD_CDC_SOF",
+      "USBD_CDC_Init",
+      "USBD_MSC_Init",
+      "USBD_HID_Init",
+      "USBD_CDC_Setup",
+      "USBD_MSC_Setup",
+      "USBD_HID_Setup"
+    ],
+    "pl_playDuration": ["pl_playNumber"],
+    "pl_playNumber": ["pl_playNumber"],
+    "playNumber": ["??_playNumber"],
+    "playValue": ["??_playNumber", "??_playDuration"],
+    "ppmProcessTelemetryData": ["processExternalMLinkSerialData", "processFrskySportTelemetryData"],
+    "ppmSendPulses": ["module_timer_send"],
+    "processPXX2Frame": ["stm32_serial_send_buffer", "onUpdateStateChangedCallback"],
+    "prvProcessExpiredTimer": ["_timer_cb"],
+    "prvReloadTimer": ["_timer_cb"],
+    "prvTimerTask": ["_timer_cb", "_poll_frame", "_setup_async_module_restart"],
+    "pt_playDuration": ["pt_playNumber"],
+    "pt_playNumber": ["pt_playNumber"],
+    "pulsesRestartModuleUnsafe": [
+      "pxx1DeInit",
+      "pxx2DeInit",
+      "multiDeInit",
+      "crossfireDeInit",
+      "ghostDeInit",
+      "ppmDeInit",
+      "sbusDeInit",
+      "dsmDeInit",
+      "afhds3::deinitModule",
+      "pxx1Init",
+      "pxx2Init",
+      "multiInit",
+      "crossfireInit",
+      "ghostInit",
+      "ppmInit",
+      "sbusInit",
+      "dsm2Init",
+      "dsmpInit",
+      "afhds3::initModule"
+    ],
+    "pulsesSendNextFrame": [
+      "ppmOnConfigChange",
+      "sbusOnConfigChange",
+      "dsm2ConfigChange",
+      "modulePortSerialTxCompleted",
+      "modulePortTimerTxCompleted",
+      "afhds3::txCompleted",
+      "pxx1SendPulses",
+      "pxx2SendPulses",
+      "multiSendPulses",
+      "crossfireSendPulses",
+      "ghostSendPulses",
+      "ppmSendPulses",
+      "sbusSendPulses",
+      "dsm2SendPulses",
+      "dsmpSendPulses",
+      "afhds3::sendPulses",
+      "pxx1Init",
+      "pxx2Init",
+      "multiInit",
+      "crossfireInit",
+      "ghostInit",
+      "ppmInit",
+      "sbusInit",
+      "dsm2Init",
+      "dsmpInit",
+      "afhds3::initModule",
+      "_intmodule_heartbeat_init",
+      "pxx1DeInit",
+      "pxx2DeInit",
+      "multiDeInit",
+      "crossfireDeInit",
+      "ghostDeInit",
+      "ppmDeInit",
+      "sbusDeInit",
+      "dsmDeInit",
+      "afhds3::deinitModule",
+      "_intmodule_heartbeat_deinit"
+    ],
+    "pxx1Init": ["stm32_serial_set_idle_cb"],
+    "pxx1SendPulses": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
+    "pxx1SportSensorPolling": ["stm32_serial_get_last_byte", "stm32_serial_send_buffer"],
+    "pxx2SendPulses": ["stm32_serial_send_buffer"],
+    "ru_playDuration": ["ru_playNumber"],
+    "ru_playNumber": ["ru_playNumber"],
+    "sbusFrameReceived": [
+      "stm32_serial_get_buffered_bytes",
+      "stm32_serial_clear_rx_buffer",
+      "stm32_serial_copy_rx_buffer"
+    ],
+    "sbusProcessTelemetryData": ["processFrskySportTelemetryData"],
+    "sbusSendPulses": [
+      "stm32_softserial_set_polarity",
+      "stm32_serial_send_buffer",
+      "stm32_softserial_tx_send_buffer"
+    ],
+    "SCSI_ProcessCmd": [
+      "STORAGE_IsReady",
+      "STORAGE_GetCapacity",
+      "STORAGE_IsWriteProtected",
+      "STORAGE_Read",
+      "STORAGE_Write"
+    ],
+    "SCSI_ProcessRead": ["STORAGE_Read"],
+    "SCSI_ProcessWrite": ["STORAGE_Write"],
+    "se_playDuration": ["se_playNumber"],
+    "se_playNumber": ["se_playNumber"],
+    "sk_playDuration": ["sk_playNumber"],
+    "sk_playNumber": ["sk_playNumber"],
+    "spGimbalDeInit": ["stm32_serial_deinit"],
+    "spGimbalInit": ["stm32_serial_init"],
+    "stm32_hal_adc_dma_isr": ["adc_done_isr"],
+    "stm32_hal_adc_isr": ["adc_done_isr"],
+    "stm32_pulse_dma_tc_isr": ["stm32_softserial_tx_dma_tc_isr"],
+    "stm32_softserial_tx_dma_tc_isr": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
+    "stm32_softserial_tx_send_buffer": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
+    "STORAGE_GetCapacity": ["sdio_ioctl"],
+    "STORAGE_Read": ["sdio_read"],
+    "STORAGE_Write": ["sdio_write"],
+    "storageIsPresent": ["sdio_status"],
+    "telemetryMirrorSend": ["stm32_serial_send_byte", "usbSerialPutc"],
+    "telemetryReadFrames": ["stm32_serial_copy_rx_buffer", "crossfireProcessFrame"],
+    "telemetryWakeup": [
+      "stm32_serial_get_byte",
+      "stm32_softserial_rx_get_byte",
+      "multiProcessData",
+      "ppmProcessTelemetryData",
+      "sbusProcessTelemetryData",
+      "pxx1ProcessData",
+      "pxx2ProcessData",
+      "ghostProcessData",
+      "dsmpProcessData",
+      "afhds3::processTelemetryData",
+      "stm32_serial_send_byte",
+      "usbSerialPutc"
+    ],
+    "trainer_timer_isr": ["trainer_in_isr", "trainer_out_isr"],
+    "ua_playDuration": ["ua_playNumber"],
+    "ua_playNumber": ["ua_playNumber"],
+    "USBD_CDC_DataIn": ["VCP_TransmitCplt_FS"],
+    "USBD_CDC_DataOut": ["VCP_Receive_FS"],
+    "USBD_CDC_DeInit": ["VCP_DeInit_FS"],
+    "USBD_CDC_EP0_RxReady": ["VCP_Control_FS"],
+    "USBD_CDC_Init": ["VCP_Init_FS"],
+    "USBD_CDC_Setup": ["VCP_Control_FS"],
+    "USBD_CDC_SOF": ["VCP_StartOfFrame_FS"],
+    "USBD_ClrClassConfig": ["USBD_CDC_DeInit", "USBD_MSC_DeInit", "USBD_HID_DeInit"],
+    "USBD_MSC_Init": ["STORAGE_Init"],
+    "USBD_MSC_Setup": ["STORAGE_GetMaxLun"],
+    "VCP_Receive_FS": ["cliReceiveData", "luaReceiveData"]
+  }
+}
