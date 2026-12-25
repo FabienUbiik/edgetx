@@ -130,6 +130,31 @@ static void _update_frame_buffer_addr(uint16_t* addr)
   __HAL_LTDC_ENABLE_IT(&hltdc, LTDC_IT_LI);
 }
 
+#if defined(LCD_VERTICAL_INVERT)
+// LVGL area to its place on the turned screen
+static lv_area_t _rotate_area(const lv_area_t& a)
+{
+  lv_area_t r;
+  r.x1 = LCD_W - a.x2 - 1;
+  r.x2 = LCD_W - a.x1 - 1;
+  r.y1 = LCD_H - a.y2 - 1;
+  r.y2 = LCD_H - a.y1 - 1;
+  return r;
+}
+
+// True if one of the areas LVGL is drawing now replaces all of this one
+static bool _is_redrawn(const lv_area_t& area)
+{
+  const lv_disp_t* disp = _lv_refr_get_disp_refreshing();
+  for (int i = 0; i < disp->inv_p; i++) {
+    if (disp->inv_area_joined[i]) continue;
+    const lv_area_t drawn = _rotate_area(disp->inv_areas[i]);
+    if (_lv_area_is_in(&area, &drawn, 0)) return true;
+  }
+  return false;
+}
+#endif
+
 static void startLcdRefresh(lv_disp_drv_t *disp_drv, uint16_t *buffer,
                             const rect_t &copy_area)
 {
@@ -140,9 +165,11 @@ static void startLcdRefresh(lv_disp_drv_t *disp_drv, uint16_t *buffer,
     return;
   }
 
-  // Copy areas that were updated last frame to the back buffer
+  // Copy areas that were updated last frame to the back buffer, unless they
+  // are drawn again now
   if (dma_areas.size() > 0) {
-    for (auto a: dma_areas) {
+    for (const auto& a: dma_areas) {
+      if (_is_redrawn(a)) continue;
       DMACopyBitmap(_back_buffer, LCD_W, LCD_H, a.x1, a.y1,
                     _front_buffer, LCD_W, LCD_H, a.x1, a.y1,
                     a.x2 - a.x1 + 1, a.y2 - a.y1 + 1);
@@ -173,14 +200,7 @@ static void startLcdRefresh(lv_disp_drv_t *disp_drv, uint16_t *buffer,
     for(int i = 0; i < disp->inv_p; i++) {
       if(disp->inv_area_joined[i]) continue;
 
-      // Rotate area 180 degrees
-      lv_area_t refr_area;
-      refr_area.x1 = LCD_W - disp->inv_areas[i].x2 - 1;
-      refr_area.x2 = LCD_W - disp->inv_areas[i].x1 - 1;
-      refr_area.y1 = LCD_H - disp->inv_areas[i].y2 - 1;
-      refr_area.y2 = LCD_H - disp->inv_areas[i].y1 - 1;
-
-      dma_areas.push_back(refr_area);
+      dma_areas.push_back(_rotate_area(disp->inv_areas[i]));
     }
   } else {
     lv_disp_flush_ready(disp_drv);
