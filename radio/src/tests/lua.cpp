@@ -498,6 +498,44 @@ TEST(Lua, builtInNames)
       "assert(SOLID ~= DOTTED and getTime ~= getValue)");
 }
 
+TEST(Lua, usedBuiltInNamesStayHidden)
+{
+  luaExecStr(
+      "for i = 1, 3 do "
+      "  assert(getTime and SOLID and math.floor(2.5) == 2) "
+      "  assert(rawget(_G, 'getTime') == nil and rawget(_G, 'SOLID') == nil) "
+      "end "
+      // listing the globals while using more names
+      "for k in pairs(_G) do "
+      "  assert(type(k) == 'string' and DOTTED ~= nil and tostring(k) == k) "
+      "  assert(k ~= 'getTime' and k ~= 'type' and k ~= 'DOTTED') "
+      "end "
+      // a global of the script comes first, also after the name was used
+      "local f = getTime; getTime = 7; assert(getTime == 7) "
+      "getTime = nil; assert(getTime == f) "
+      "collectgarbage() assert(getTime == f and SOLID ~= DOTTED)");
+}
+
+TEST(Lua, usedBuiltInNamesAreRemembered)
+{
+  luaExecStr(
+      "local used = getmetatable(_G).__index "
+      "local function has(name) return rawget(used, name) ~= nil end "
+      // the libraries are there from the start
+      "for _, name in ipairs{'math', 'string', 'table', 'bit32', 'io', 'lcd', "
+      "    'model', 'Bitmap', 'lvgl'} do "
+      "  assert(has(name) and _ENV[name] == rawget(used, name), name) "
+      "end "
+      "assert(math.floor and string.format and table.concat and bit32.band) "
+      "assert(io.open and lcd.clear and model.getInfo and Bitmap.open) "
+      "local x = MIDSIZE, playTone; "
+      "assert(has('MIDSIZE') and has('playTone')) "
+      // names that do not exist are not kept
+      "for i = 1, 3 do assert(noSuchName == nil and not has('noSuchName')) end "
+      // constants that are strings are the same on each use
+      "for i = 1, 3 do assert(type(CHAR_UP) == 'string') end");
+}
+
 static int hookCalls;
 
 static int countHookCalls(int mask, int count)
@@ -629,6 +667,8 @@ static void useWidgetsState(lua_State* L)
       "  local function f() return 1 + f() end f() end)) "
       "collectgarbage() "
       "f = depth "
+      // each state remembers the built-in names on its own
+      "assert(SOLID ~= DOTTED and type(getTime) == 'function') "
       "return depth(200)");
   EXPECT_EQ(result, LUA_OK) << lua_tostring(L, -1);
   EXPECT_EQ(lua_tointeger(L, -1), 200);

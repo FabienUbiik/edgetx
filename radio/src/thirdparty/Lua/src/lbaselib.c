@@ -505,12 +505,23 @@ LROT_BEGIN(base_func, NULL, 0)
 LROT_END(base_func, NULL, 0)
 
 extern LROT_TABLE(rotables);
+#if defined(COLORLCD)
+extern void luaL_pushusedsymbols (lua_State *L);  /* linit.c */
+#endif
 LUAMOD_API int luaopen_base (lua_State *L) {
   lua_pushglobaltable(L);           /* set global _G */
   lua_pushliteral(L, LUA_VERSION);  /* set global _VERSION */
   lua_setfield(L, -2, "_VERSION");
   lua_createtable (L, 0, 1);        /* mt for _G */
+#if defined(COLORLCD)
+  luaL_pushusedsymbols(L);          /* mt.__index=symbols used so far */
+  lua_createtable(L, 0, 1);         /* and their mt.__index=ROM table */
   lua_pushrotable(L, LROT_TABLEREF(rotables));
+  lua_setfield(L, -2, "__index");
+  lua_setmetatable(L, -2);
+#else
+  lua_pushrotable(L, LROT_TABLEREF(rotables));
+#endif
   lua_setfield(L, -2, "__index");   /* mt.__index=ROM table */
   lua_setmetatable(L, -2);
   return 1;                         /* returns _G */

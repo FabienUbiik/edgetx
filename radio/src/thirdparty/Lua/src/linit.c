@@ -22,6 +22,7 @@
 #include "ltable.h"
 #include "lstate.h"
 #include "lgc.h"
+#include "lapi.h"
 
 #include "lua/api_filesystem.h"
 #include "lua/api_colorlcd.h"
@@ -46,7 +47,7 @@ extern LROT_TABLE(tablib);
 extern LROT_TABLE(colorlib);
 #endif
 
-/* _G __index -> rotables __index -> _index_hook_fct */
+/* _G __index -> (used symbols __index ->) rotables __index -> _index_hook_fct */
 extern LROT_TABLE(rotables_meta);
 extern LROT_TABLE(base_func);
 
@@ -90,6 +91,46 @@ static const TValue* find_symbol(TString* key)
   return luaO_nilobject;
 }
 
+#if defined(COLORLCD)
+/*
+** The symbols a state has used are kept in a table between _G and rotables, so
+** that the next use does not call _index_hook_fct. They are not stored in _G,
+** where scripts would see them with pairs() or rawget().
+*/
+static const char used_symbols_key = 0;
+
+extern LROT_TABLE(rotables);
+
+void luaL_pushusedsymbols(lua_State * L)
+{
+  const ROTable_entry* e;
+
+  lua_newtable(L);
+  /* the libraries first: finding them must not get slower */
+  for (e = LROT_TABLEREF(rotables)->entry; e->key; e++) {
+    lua_pushstring(L, e->key);
+    setobj2s(L, L->top, &e->value);
+    api_incr_top(L);
+    lua_rawset(L, -3);
+  }
+  lua_pushvalue(L, -1);
+  lua_rawsetp(L, LUA_REGISTRYINDEX, &used_symbols_key);
+}
+
+/* key on top of the stack */
+static void keep_symbol(lua_State * L, const TValue* res)
+{
+  lua_rawgetp(L, LUA_REGISTRYINDEX, &used_symbols_key);
+  if (lua_istable(L, -1)) {
+    lua_pushvalue(L, -2);
+    setobj2s(L, L->top, res);
+    api_incr_top(L);
+    lua_rawset(L, -3);
+  }
+  lua_pop(L, 1);
+}
+#endif
+
 static int _index_hook_fct(lua_State * L)
 {
   const TValue* res;
@@ -106,6 +147,9 @@ static int _index_hook_fct(lua_State * L)
     /* strings are encoded as light user data */
     setsvalue2s(L, L->top - 1, luaS_new(L, pvalue(res)));
   } else {
+#if defined(COLORLCD)
+    if (!ttisnil(res)) keep_symbol(L, res);
+#endif
     setobj2s(L, L->top - 1, res);
   }
   lua_unlock(L);
