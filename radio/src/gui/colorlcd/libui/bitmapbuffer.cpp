@@ -19,6 +19,8 @@
 #include "bitmapbuffer.h"
 
 #include <math.h>
+#include <string.h>
+
 #include <string>
 
 #include "bitmaps.h"
@@ -495,9 +497,15 @@ coord_t BitmapBuffer::drawSizedText(coord_t x, coord_t y, const char *s,
     y += draw_ctx->buf_area->y1;
   }
 
+  // A single line gets a box of its own size. It is measured once, here: LVGL
+  // must not measure it again to wrap it, nor to align it.
+  const bool one_line = strpbrk(buffer, "\r\n") == nullptr;
+  if (one_line) label_draw_dsc.flag = LV_TEXT_FLAG_FIT;
+
   lv_point_t p;
   lv_txt_get_size(&p, buffer, font, label_draw_dsc.letter_space,
-                  label_draw_dsc.line_space, LV_COORD_MAX, 0);
+                  label_draw_dsc.line_space, LV_COORD_MAX,
+                  label_draw_dsc.flag);
 
   lv_coord_t lv_x = (lv_coord_t)x;
   lv_coord_t lv_y = (lv_coord_t)y;
@@ -513,11 +521,11 @@ coord_t BitmapBuffer::drawSizedText(coord_t x, coord_t y, const char *s,
   coords.y2 += p.y - 1;
 
   if (flags & RIGHT) {
-    label_draw_dsc.align = LV_TEXT_ALIGN_RIGHT;
+    if (!one_line) label_draw_dsc.align = LV_TEXT_ALIGN_RIGHT;
     coords.x1 -= p.x;
     coords.x2 -= p.x;
   } else if (flags & CENTERED) {
-    label_draw_dsc.align = LV_TEXT_ALIGN_CENTER;
+    if (!one_line) label_draw_dsc.align = LV_TEXT_ALIGN_CENTER;
     coords.x1 -= p.x / 2;
     coords.x2 -= p.x / 2;
   }

@@ -26,6 +26,7 @@
 
 #include "simpgmspace.h"
 #include "bitmaps.h"
+#include "fonts.h"
 
 // #if !(defined(STM32H7) || defined(STM32H7RS))
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -237,6 +238,47 @@ TEST(Lcd_colorlcd, fonts)
   dc.removeCanvas();
 }
 #endif
+
+TEST(Lcd_colorlcd, alignedText)
+{
+  BitmapBuffer aligned(BMP_RGB565, LCD_W, LCD_H);
+  BitmapBuffer left(BMP_RGB565, LCD_W, LCD_H);
+  aligned.addCanvas(nullptr);
+  left.addCanvas(nullptr);
+  aligned.clear(COLOR_THEME_SECONDARY3);
+  left.clear(COLOR_THEME_SECONDARY3);
+
+  const LcdFlags flags = COLOR_THEME_SECONDARY1 | FONT(L);
+  const coord_t line = getFontHeight(flags);
+  const coord_t wide = getTextWidth("AVATAR 12.5V", 0, flags);
+  const coord_t narrow = getTextWidth("To", 0, flags);
+
+  // one line: ends at x, or has its middle there
+  EXPECT_EQ(aligned.drawText(400, 10, "AVATAR 12.5V", flags | RIGHT), 400);
+  left.drawText(400 - wide, 10, "AVATAR 12.5V", flags);
+  aligned.drawText(200, 60, "To", flags | CENTERED);
+  left.drawText(200 - narrow / 2, 60, "To", flags);
+
+  // several lines: each one is aligned in the box of the widest
+  aligned.drawText(400, 110, "AVATAR 12.5V\nTo", flags | RIGHT);
+  left.drawText(400 - wide, 110, "AVATAR 12.5V", flags);
+  left.drawText(400 - narrow, 110 + line, "To", flags);
+
+  // "\r" is a line break, and "\r\n" is one, not two
+  const char* const texts[] = {"AVATAR 12.5V\rTo", "AVATAR 12.5V\r\nTo"};
+  for (int i = 0; i < 2; i++) {
+    const coord_t middle = 120 + i * 220;
+    aligned.drawText(middle, 180, texts[i], flags | CENTERED);
+    left.drawText(middle - wide / 2, 180, "AVATAR 12.5V", flags);
+    left.drawText(middle - wide / 2 + (wide - narrow) / 2, 180 + line, "To",
+                  flags);
+  }
+
+  EXPECT_EQ(memcmp(aligned.getData(), left.getData(),
+                   LCD_W * LCD_H * sizeof(pixel_t)), 0);
+  aligned.removeCanvas();
+  left.removeCanvas();
+}
 
 TEST(Lcd_colorlcd, clipping)
 {
