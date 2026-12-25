@@ -67,6 +67,12 @@ void drawSplash()
     coord_t y = (LANDSCAPE ? LCD_H / 2 : LCD_H * 2 / 5) - logo->height / 2;
     new StaticLZ4Image(splashScreen, x, y, logo);
 
+    // The EdgeTX project asks forks to say what they are
+    new StaticText(splashScreen,
+                   {x, y + logo->height + PAD_LARGE, logo->width,
+                    EdgeTxStyles::STD_FONT_HEIGHT},
+                   "Custom branch of EdgeTX", COLOR_GREY_INDEX, CENTERED);
+
     coord_t w = LAYOUT_SCALE(200);
     x = (LANDSCAPE ? LCD_W * 4 / 5 : LCD_W / 2) - w / 2;
     y = LCD_H - EdgeTxStyles::STD_FONT_HEIGHT * 4;
