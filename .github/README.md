@@ -89,7 +89,7 @@ Keep the aircraft unpowered while you update the handset.
    power button.
 5. Choose **Write Firmware**, select the file, and hold the enter key to start.
 6. Choose **Exit** when it has finished. The startup screen shows the new
-   version, for example `2.12.6 TL2`.
+   version, for example `2.12.6 TL3`.
 
 A version ends in `TL` and a number, which goes up with every TL-850 release.
 
