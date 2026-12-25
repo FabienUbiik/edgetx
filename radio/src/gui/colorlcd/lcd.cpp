@@ -25,6 +25,7 @@
 
 #include "bitmapbuffer.h"
 #include "board.h"
+#include "draw_fill.h"
 #include "etx_lv_theme.h"
 #if !LV_USE_GPU_STM32_DMA2D && !defined(SIMU)
 #include "dma2d.h"
@@ -207,6 +208,9 @@ void lcdInitDisplayDriver()
 
   // Register the driver and save the created display object
   lv_disp_drv_register(&disp_drv);
+#if !LV_USE_GPU_STM32_DMA2D
+  useFastFill(disp_drv.draw_ctx);
+#endif
 
   // remove all styles on default screen (makes it transparent as well)
   lv_obj_remove_style_all(lv_scr_act());
