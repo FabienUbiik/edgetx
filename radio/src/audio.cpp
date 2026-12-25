@@ -291,7 +291,6 @@ void referenceModelAudioFiles()
   sdAvailableSwitchAudioFiles.reset();
   sdAvailableLogicalSwitchAudioFiles.reset();
 
-  findModelAudioFolder();
   getModelAudioPath(path, false);
 
   FRESULT res = f_opendir(&dir, path); /* Open the directory */
@@ -383,7 +382,6 @@ void playModelEvent(uint8_t category, uint8_t index, event_t event)
 void playModelName()
 {
   char filename[AUDIO_FILENAME_MAXLEN + 1];
-  findModelAudioFolder();
   char *str = getModelAudioPath(filename);
   strcpy(str, "name.wav");
   audioQueue.playFile(filename);

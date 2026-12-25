@@ -23,10 +23,6 @@
 
 #include "edgetx_types.h"
 
-// Look up on the SD card how the sounds folder of the model is named
-void findModelAudioFolder();
-
-// Does not access the SD card: the mixer task needs the path for each event
 char* getModelAudioPath(char* path, bool trailingSlash = true);
 
 void getFlightmodeAudioFile(char* path, int index, unsigned int event);
