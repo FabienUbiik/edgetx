@@ -42,6 +42,13 @@
 
 #include <string.h>
 
+#if defined(FREE_RTOS) && !defined(BOOT)
+  #define ADC_SLEEP
+  #include "os/task.h"
+  #include <FreeRTOS/include/FreeRTOS.h>
+  #include <FreeRTOS/include/semphr.h>
+#endif
+
 // generated files
 #include "stm32_adc_inputs.inc"
 #include "stm32_pwm_inputs.inc"
@@ -64,8 +71,44 @@ static bool adc_init()
   return success;
 }
 
+#if defined(ADC_SLEEP)
+// A read takes about 0.2 ms on STM32F4. The mixer has the highest priority:
+// let it sleep meanwhile, so that the other tasks can use this time.
+
+// 1 to 2 ms: a timeout of 1 tick may end right away
+#define ADC_SLEEP_TICKS 2
+
+static StaticSemaphore_t _adc_done_struct;
+static SemaphoreHandle_t _adc_done = nullptr;
+
+static void adc_done_isr()
+{
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR(_adc_done, &woken);
+  portYIELD_FROM_ISR(woken);
+}
+
+static void adc_prepare_sleep()
+{
+  // Before the scheduler runs, creating the semaphore would leave the
+  // interrupts masked: these reads are waited for without sleeping
+  if (!scheduler_is_running()) return;
+
+  if (!_adc_done) {
+    _adc_done = xSemaphoreCreateBinaryStatic(&_adc_done_struct);
+    stm32_hal_adc_set_completed_cb(adc_done_isr);
+  }
+
+  // left over from a read that was not waited for in time
+  xSemaphoreTake(_adc_done, 0);
+}
+#endif
+
 static bool adc_start_read()
 {
+#if defined(ADC_SLEEP)
+  adc_prepare_sleep();
+#endif
   bool success = stm32_hal_adc_start_read(_ADC_adc, n_ADC, _ADC_inputs, n_inputs);
 #if defined(ADC_SPI)
   if (n_ADC_spi > 0) {
@@ -82,6 +125,10 @@ static void adc_wait_completion()
   // so it's probably better to poll it first
   if (n_ADC_spi > 0) ads79xx_adc_wait_completion(&_ADC_spi[0], _ADC_inputs);
 #endif
+#if defined(ADC_SLEEP)
+  if (_adc_done) xSemaphoreTake(_adc_done, ADC_SLEEP_TICKS);
+#endif
+  // returns at once when completed, and handles the timeout
   stm32_hal_adc_wait_completion(_ADC_adc, n_ADC, _ADC_inputs, n_inputs);
 #if defined(SIXPOS_SWITCH_INDEX)
   sixPosUpdateFromAdc();

@@ -65,6 +65,13 @@ static uint32_t _adc_input_mask;
 static uint32_t _adc_input_inhibt_mask = 0;
 static volatile uint32_t _adc_inhibit_mask;
 
+// Copy of the mask above, taken when a read is started: another task may
+// change the mask while the caller sleeps until the read is completed
+static uint32_t _adc_read_inhibit_mask;
+
+// Called from the interrupt that completes a read
+static void (*volatile _adc_completed_cb)() = nullptr;
+
 // DMA buffers
 static uint16_t _adc_dma_buffer[MAX_ADC_INPUTS] __DMA_NO_CACHE;
 
@@ -730,6 +737,7 @@ bool stm32_hal_adc_start_read(const stm32_adc_t* ADCs, uint8_t n_ADC,
   _adc_timeout_error = false;
   _adc_completed = 0;
   _adc_run = 0;
+  _adc_read_inhibit_mask = _adc_inhibit_mask;
 
   _adc_ADCs = ADCs;
   _adc_n_ADC = n_ADC;
@@ -754,7 +762,7 @@ static void copy_adc_values(uint16_t* src, const stm32_adc_t* adc,
     }
 
     // skip sampled but inhibited channels
-    if (_adc_inhibit_mask & (1 << channel)) {
+    if (_adc_read_inhibit_mask & (1 << channel)) {
       src++;
       continue;
     }
@@ -793,6 +801,8 @@ void stm32_hal_adc_wait_completion(const stm32_adc_t* ADCs, uint8_t n_ADC,
   }
 }
 
+void stm32_hal_adc_set_completed_cb(void (*cb)()) { _adc_completed_cb = cb; }
+
 void stm32_hal_adc_disable_oversampling()
 {
   _adc_oversampling_disabled = 1;
@@ -819,12 +829,13 @@ static void _adc_chain_conversions(const stm32_adc_t* adc)
   auto adcValues = getAnalogValues();
   for (uint8_t i = 0; i < _adc_n_inputs; i++) {
     if (~_adc_input_mask & (1 << i)) continue;
-    if (_adc_inhibit_mask & (1 << i)) continue;
+    if (_adc_read_inhibit_mask & (1 << i)) continue;
     adcValues[i] = _adc_oversampling[i] / OVERSAMPLING;
   }
 
   // we're done!
   _adc_completed = 1;
+  if (_adc_completed_cb) _adc_completed_cb();
 }
 
 void stm32_hal_adc_dma_isr(const stm32_adc_t* adc)

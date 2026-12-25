@@ -71,10 +71,13 @@ static bool adcSingleRead()
 
 bool adcRead()
 {
+  // If it gets enabled during this read, the next one measures it
+  bool vbatBridgeEnabled = isVBatBridgeEnabled();
+
   adcSingleRead();
 
   // TODO: this hack needs to go away...
-  if (isVBatBridgeEnabled()) {
+  if (vbatBridgeEnabled) {
     disableVBatBridge();
   }
 

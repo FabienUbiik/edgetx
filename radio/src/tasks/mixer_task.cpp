@@ -51,7 +51,7 @@ static mutex_handle_t mixerMutex;
 // and start working properly once
 // mixerTaskStart() has been called.
 static bool _mixer_started = false;
-static bool _mixer_running = false;
+static volatile bool _mixer_running = false;
 
 void mixerTaskLock()
 {
@@ -172,12 +172,16 @@ void mixerTask()
     }
 #endif
 
-    if (_mixer_running) {
+    // Checked with the lock held: once mixerTaskStop() returns, no run may be
+    // left. The other tasks run while this one sleeps in getADC().
+    mixerTaskLock();
+    if (!_mixer_running) {
+      mixerTaskUnlock();
+    } else {
 
       uint32_t t0 = timersGetUsTick();
 
       DEBUG_TIMER_START(debugTimerMixer);
-      mixerTaskLock();
 
       bool outputs = doMixerCalculations();
 
