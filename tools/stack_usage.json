@@ -1,0 +1,21 @@
+{
+  "task_switch": 208,
+  "tight": 128,
+  "skip_dirs": ["bootloader"],
+  "tasks": [
+    {"name": "mixer", "stack": "mixerStack", "chain": ["_task_stub", "mixerTask"]},
+    {"name": "audio", "stack": "audioStack", "chain": ["_task_stub", "audioTask"]},
+    {"name": "timers", "stack": "uxTimerTaskStack", "chain": ["prvTimerTask"]},
+    {"name": "menus", "stack": "menusStack", "chain": ["_task_stub", "menusTask"]},
+    {"name": "idle", "stack": "uxIdleTaskStack", "chain": ["prvIdleTask"]}
+  ],
+  "interrupts": {
+    "stack": ["_main_stack_start", "_estack"],
+    "boot": "main",
+    "levels": 8,
+    "frame": 108,
+    "never": {}
+  },
+  "edges": {},
+  "never": {}
+}
