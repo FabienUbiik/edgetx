@@ -285,6 +285,22 @@ class Chains(unittest.TestCase):
         self.assertEqual(need(call, a, b, largest={"a": 8, "b": 16}),
                          (16, True))
 
+    def test_report_says_what_was_left_out(self):
+        c = Code()
+        mixer(c)
+        c.add("a", ["bx lr"], 0)
+        c.add("_ZL9mixerTaskv", ["bl @a", "bx lr"], 0)
+        cfg = config()
+        cfg["tasks"][0].update(never={"a": "no screen"},
+                               unused={"b": "no screen", "c": "null"})
+        r = report(c.firmware(), cfg)
+        self.assertEqual(r["tasks"][0]["left_out"],
+                         {"no screen": ["a", "b"], "null": ["c"]})
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            stack_usage.print_report(r, cfg)
+        self.assertIn("left out: a, b (no screen)", text.getvalue())
+
     def test_two_entries_for_one_function(self):
         more = (("one", ["sub sp, #40"], 40), ("two", ["sub sp, #90"], 90),
                 ("ptr", ["blx r3"], 0))

@@ -35,9 +35,6 @@
       "chain": [
         "prvTimerTask"
       ],
-      "never": {
-        "onUpdateStateChangedCallback": "only to update a FrSky receiver. It then builds a dialog on this task, which can need more than its stack"
-      },
       "unused": {
         "async_call": "only before the scheduler runs",
         "operator new": "only a handler for a full memory, none is set"
@@ -158,6 +155,7 @@
     ],
     "_fill_pulses": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
     "_fs_send_cmd": ["stm32_serial_send_buffer"],
+    "gpsSendFrameNMEA": ["stm32_serial_send_byte", "usbSerialPutc"],
     "_half_duplex_input": ["_set_sport_input"],
     "_half_duplex_output": ["_set_sport_input"],
     "_init_module": [
@@ -236,6 +234,7 @@
     "cliSet": ["_internal_module_set_bootcmd"],
     "cliTask": [
       "cliBeep",
+      "cliGps",
       "cliLs",
       "cliRead",
       "cliReadSD",

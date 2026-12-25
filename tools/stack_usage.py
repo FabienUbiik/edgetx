@@ -570,6 +570,14 @@ def report(firmware, config, vectors=()):
     def chain_of(graph, functions):
         return [[firmware.show[f], firmware.frames[f]] for f in functions]
 
+    def left_out(source):
+        """What the config says that this task never runs, by reason"""
+        reasons = defaultdict(list)
+        for key in ("never", "unused"):
+            for name, why in source.get(key, {}).items():
+                reasons[why].append(name)
+        return dict(reasons)
+
     def describe(graph, entries, item):
         for key, functions in graph.doubts(entries).items():
             item[key] = [firmware.show[f] for f in functions]
@@ -582,7 +590,8 @@ def report(firmware, config, vectors=()):
             item["unresolved"] or item["recursive"] or item["variable"])
 
     for task in config["tasks"]:
-        item = {"name": task["name"], "stack": None, "need": None}
+        item = {"name": task["name"], "stack": None, "need": None,
+                "left_out": left_out(task)}
         result["tasks"].append(item)
         sizes = firmware.object_bases.get(task["stack"], [])
         if sizes:
@@ -621,7 +630,7 @@ def report(firmware, config, vectors=()):
             start = graph.deepest(boot)
             nested = rows[:interrupts["levels"]]
             item = {
-                "stack": high - low,
+                "stack": high - low, "left_out": left_out(interrupts),
                 "boot": start[0], "boot_chain": chain_of(graph, start[1]),
                 "need": start[0] + sum(r[0][0] + interrupts["frame"]
                                        for r in nested),
@@ -686,6 +695,8 @@ def print_report(result, config):
             print("start-up:")
         for line in chain_lines(item.get("chain", item.get("boot_chain"))):
             print(line)
+        for reason, functions in item.get("left_out", {}).items():
+            print("left out: %s (%s)" % (", ".join(functions), reason))
         if item["recursive"]:
             print("recursion, each function counted %s once: %s" %
                   ("at most" if not item["search_cut"] else
