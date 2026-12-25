@@ -871,6 +871,8 @@ static SetupLineDef setupLines[] = {
                       currentLanguagePackIdx = newValue;
                       currentLanguagePack = languagePacks[currentLanguagePackIdx];
                       strncpy(g_eeGeneral.ttsLanguage, currentLanguagePack->id, 2);
+                      referenceSystemAudioFiles();
+                      referenceModelAudioFiles();
                       SET_DIRTY();
                     });
 #if !defined(ALL_LANGS)

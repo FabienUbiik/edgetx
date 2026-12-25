@@ -289,6 +289,8 @@ static SetupLineDef setupLines[] = {
                           if (model) {
                             model->setModelName(g_model.header.name);
                           }
+                          // the sound directory is named after the model
+                          referenceModelAudioFiles();
                           SET_DIRTY();
                         });
     }
