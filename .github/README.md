@@ -18,7 +18,8 @@ radio module.
 
 **[Get a TL-850](https://tytolink.com/#get-started)** ·
 **[Download firmware](https://github.com/FabienUbiik/edgetx/releases)** ·
-**[Discover Tyto Control](https://tytolink.com/tyto-control)**
+**[Discover Tyto Control](https://tytolink.com/tyto-control)** ·
+**[Watch the swarm flight test](https://tytolink.com/tyto-control#fleet-control)**
 
 ## Why Tyto Control
 
@@ -27,10 +28,31 @@ radio module.
 - **Quick to respond.** One-way radio latency is under 15 ms.
 - **Control and telemetry together.** With the MAVLink option, the same link
   also serves your ground station.
-- **From one aircraft to a fleet.** With the Swarm option, one radio works with
-  up to 14 aircraft, and the pilot chooses which one to fly.
+- **Works with your flight controller.** ArduPilot, PX4 and Betaflight connect
+  over CRSF. We are an [ArduPilot](https://ardupilot.org) partner.
 
 See the [full specifications](https://tytolink.com/tyto-control).
+
+## Swarm: one pilot, one radio, up to 14 aircraft
+
+<p align="center">
+  <a href="https://tytolink.com/tyto-control#fleet-control"><img src="tytolink/swarm-flight-test.jpg" alt="Watch the flight test of 22 December 2026: one pilot, three drones" width="600"></a>
+  <br>
+  <em>Flight test with the TL-850, 22 December 2026 (3-minute video)</em>
+</p>
+
+With the Swarm option of Tyto Control, the pilot can:
+
+- **See the whole fleet.** Flight mode, link quality and arming status of every
+  aircraft are on the handset's screen.
+- **Hand over the sticks safely.** Preview the next aircraft while still flying
+  the current one. A handover that fails its checks is refused, and the screen
+  shows why.
+- **Fly in formation.** The pilot flies the leader, and each follower's own
+  autopilot keeps its place.
+- **Reach further.** A relay extends the link to aircraft beyond direct range.
+
+Every aircraft remains a separate MAVLink vehicle in your ground station.
 
 ## What this branch adds to EdgeTX
 
@@ -90,6 +112,8 @@ The `main` branch is an unchanged copy of EdgeTX.
 ## Help
 
 For the TL-850 and Tyto Control, [contact TytoLink](https://tytolink.com/#get-started).
+For news, follow [TytoLink on LinkedIn](https://www.linkedin.com/company/tytolink/).
+
 Please do not report problems with this firmware to the EdgeTX project unless
 they also happen with standard EdgeTX on a radio it supports.
 
