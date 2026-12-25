@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include <stdint.h>
+
 enum TouchEvent
 {
     TE_NONE,
@@ -42,6 +44,9 @@ struct TouchState
   short lastDeltaX;
   short lastDeltaY;
   short tapCount;
+  bool late;      // a press that is over, or a release after which there already
+                  // was another touch
+  uint32_t time;  // of a press or a release (time_get_ms), 0 when not known
 };
 
 

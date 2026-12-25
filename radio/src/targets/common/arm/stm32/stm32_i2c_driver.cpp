@@ -620,6 +620,12 @@ int stm32_i2c_write(uint8_t bus, uint16_t addr, uint16_t reg, uint16_t reg_size,
   return 0;
 }
 
+bool stm32_i2c_is_busy(uint8_t bus)
+{
+  I2C_HandleTypeDef* h = i2c_get_handle(bus);
+  return h && __HAL_I2C_GET_FLAG(h, I2C_FLAG_BUSY);
+}
+
 int stm32_i2c_is_dev_ready(uint8_t bus, uint16_t addr, uint32_t retries, uint32_t timeout)
 {
   I2C_HandleTypeDef* h = i2c_get_handle(bus);

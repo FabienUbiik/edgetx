@@ -49,6 +49,10 @@ class LvglWrapper
   // Another window is on top now: presses that were meant for the previous one
   // do not count, see tap_guard.h
   static void screenChanged();
+
+  // How long the last touch took (ms), to know if it was a tap: at most 'limit'.
+  // To call when it is released, and only then.
+  static uint32_t getTouchDuration(uint32_t limit);
 };
 
 // multiplication factor between 0 and 25

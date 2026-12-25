@@ -28,6 +28,7 @@
 
 #include "touch.h"
 #include "view_main.h"
+#include "LvglWrapper.h"
 #include "os/time.h"
 
 #define MAX_INSTRUCTIONS (20000 / 100)
@@ -123,7 +124,11 @@ void LuaEventHandler::event_cb(lv_event_t* e)
   } else if (code == LV_EVENT_RELEASED) {
     // tap count handling
     uint32_t now = time_get_ms();
-    if (now - downTime <= LUA_TAP_TIME) {
+    // ENTER is released as well
+    bool isTouch =
+        lv_indev_get_type(lv_indev_get_act()) == LV_INDEV_TYPE_POINTER;
+    if (isTouch && downTime &&
+        LvglWrapper::getTouchDuration(LUA_TAP_TIME) <= LUA_TAP_TIME) {
       if (now - tapTime > LUA_TAP_TIME) {
         tapCount = 1;
       } else {

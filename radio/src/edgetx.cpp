@@ -236,6 +236,10 @@ void per10ms()
   readCSD203();
 #endif
 
+#if defined(TP_ST1633) && !defined(SIMU)
+  touchST1633Poll();
+#endif
+
   telemetryInterrupt10ms();
 
   // These moved here from evalFlightModeMixes() to improve beep trigger reliability.

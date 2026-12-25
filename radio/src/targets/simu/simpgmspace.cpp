@@ -477,6 +477,8 @@ const etx_serial_port_t* auxSerialGetPort(int port_nr)
 #if defined(HARDWARE_TOUCH)
 struct TouchState simTouchState = {};
 bool simTouchOccured = false;
+// For the tests: replaces the events of the front end
+bool (*simTouchNext)(TouchState& st) = nullptr;
 
 bool touchPanelInit()
 {
@@ -486,6 +488,8 @@ bool touchPanelInit()
 
 bool touchPanelEventOccured()
 {
+  if (simTouchNext) return simTouchNext(simTouchState);
+
   if(simTouchOccured)
   {
     simTouchOccured = false;

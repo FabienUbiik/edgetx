@@ -243,10 +243,41 @@ static void keyboardDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
   }
 }
 
+// The last touch, and when the UI has noticed it
+static struct {
+  uint32_t start;
+  uint32_t end;
+  uint32_t startRead;
+  uint32_t endRead;
+  bool late;       // it was over when it was read
+  bool sawScreen;  // it would have counted if it had been
+  bool merged;     // another one began before its release was read
+} touch;
+
+uint32_t LvglWrapper::getTouchDuration(uint32_t limit)
+{
+  uint32_t real = touch.end - touch.start;
+  if (touch.late) return real;
+
+  // It used to be one long touch with the one that came after it
+  if (touch.merged && !touch.sawScreen) return limit + 1;
+
+  uint32_t read = touch.endRead - touch.startRead;
+  if (read > limit && real <= limit) {
+    // It only seemed too long because the UI is slow. As for the presses that
+    // are given back, pressing again on a frozen screen must not do more.
+    if (!touch.sawScreen) return read;
+    tapGuard.gaveBack();
+  }
+  return min(real, read);
+}
+
 extern "C" void touchDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
 {
 #if defined(HARDWARE_TOUCH)
   static lv_indev_data_t touch_data_backup;
+  // The current touch is not given to the UI
+  static bool ignored = false;
 
   if(!touchPanelEventOccured()) {
     memcpy(data, &touch_data_backup, sizeof(lv_indev_data_t));
@@ -254,10 +285,14 @@ extern "C" void touchDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
   }
 
   TouchState st = touchPanelRead();
+  bool touched = (st.event == TE_DOWN || st.event == TE_SLIDE);
+  bool ignore = ignored;
+  if (!touched) ignored = false;
 
   // no touch input if backlight is disabled
   if (!isBacklightEnabled()) {
     reset_inactivity();
+    tapGuard.changed();
     // assume press and wait for release
     data->state = LV_INDEV_STATE_PRESSED;
     lv_indev_wait_release(touchDevice);
@@ -269,7 +304,43 @@ extern "C" void touchDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
     lv_indev_reset(touchDevice, nullptr);
     return;
   }
-  
+
+  bool wasTouched = (touch_data_backup.state == LV_INDEV_STATE_PRESSED);
+  // The touch may be older than this pass of the UI task
+  uint32_t now = time_get_ms();
+  uint32_t time = st.time ? st.time : now;
+
+  if (touched && !wasTouched && !ignored) {
+    uint32_t age = now - time;
+    bool sawScreen = tapGuard.allowsTap(age, now);
+    ignore = !(st.late ? sawScreen : tapGuard.allowsPress(age, now));
+    ignored = ignore;
+    if (!ignore) touch = {time, time, now, now, st.late, sawScreen, false};
+  }
+
+  if (ignore) {
+    memcpy(data, &touch_data_backup, sizeof(lv_indev_data_t));
+    // do not miss the touch that comes after it
+    data->continue_reading = st.late;
+    return;
+  }
+
+  if (touched) {
+    if (!wasTouched && st.late)
+      tapGuard.gaveBack();
+    else
+      tapGuard.changed();
+  } else if (wasTouched) {
+    touch.end = time;
+    touch.endRead = now;
+    touch.merged = st.late;
+    // Read one by one, several touches were one
+    if (touch.late || st.late)
+      tapGuard.gaveBack();
+    else
+      tapGuard.changed();
+  }
+
   if(st.event == TE_NONE) {
     TRACE("TE_NONE");
   } else {
@@ -295,6 +366,9 @@ extern "C" void touchDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
   }
 
   memcpy(&touch_data_backup, data, sizeof(lv_indev_data_t));
+
+  // the release of a press that is over follows at once
+  data->continue_reading = touched && st.late;
 #endif
 }
 
