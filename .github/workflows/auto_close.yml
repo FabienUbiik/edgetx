@@ -5,6 +5,8 @@ on:
 
 jobs:
   stale:
+    # a schedule runs from the default branch, which is this one on our mirror
+    if: github.repository == 'EdgeTX/edgetx'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/stale@v11

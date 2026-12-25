@@ -12,6 +12,8 @@ concurrency:
 jobs:
   build:
     name: Build firmware
+    # a schedule runs from the default branch, which is this one on our mirror
+    if: github.repository == 'EdgeTX/edgetx'
     runs-on: ubuntu-latest
     strategy:
       matrix:
