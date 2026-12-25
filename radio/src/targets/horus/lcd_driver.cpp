@@ -79,43 +79,69 @@ static uint16_t* _back_buffer = _LCD_BUF_2;
 // Vector to save areas that need to be copied from front buffer to back buffer
 static std::vector<lv_area_t> dma_areas;
 
-// Copy 2 pixels at once to speed up a little
-static void _copy_rotate_180(uint16_t* dst, uint16_t* src, const rect_t& copy_area)
+// Two pixels, read and written at once
+typedef uint32_t __attribute__((may_alias)) pixel_pair_t;
+
+static inline uint32_t _swap_pixels(uint32_t pair)
 {
-  static pixel_t _line_buffer[LCD_W];
+  return (pair >> 16) | (pair << 16);
+}
 
-  coord_t x1 = LCD_W - copy_area.w - copy_area.x;
-  coord_t y1 = LCD_H - copy_area.h - copy_area.y;
+// Turns an area of LVGL by 180 degrees. SDRAM is only fast when it is read
+// forwards: a line is read from left to right, and written from right to left
+// into SRAM. The DMA then sends it while the next line is being prepared.
+static void _copy_rotate_180(uint16_t* dst, const uint16_t* src,
+                             const rect_t& copy_area)
+{
+  // Two lines: one is being sent, the other one is filled. Which one is free
+  // must be kept: the last line of an area may still be on its way.
+  static pixel_t _line_buffers[2][LCD_W + 2] __ALIGNED(4);
+  static uint8_t _free_line = 0;
 
-  src += copy_area.w - 2;
-  dst += (y1 + copy_area.h - 1) * LCD_W + x1;
+  dst += (LCD_H - copy_area.y - 1) * LCD_W +
+         (LCD_W - copy_area.w - copy_area.x);
 
   for (auto line = 0; line < copy_area.h; line++) {
+    int left = copy_area.w;
 
-    // invert line into _line_buffer first (SRAM)
-    auto px_dst = _line_buffer;
+    // An odd first pixel is copied alone, and the line starts where the pairs
+    // are 32 bit aligned on both sides
+    const bool odd = ((uintptr_t)src & 2) != 0;
+    pixel_t* const line_buffer =
+        _line_buffers[_free_line] + ((left - (odd ? 1 : 0)) & 1);
+    pixel_t* px_dst = line_buffer + left;
 
-    auto line_end = px_dst + (copy_area.w & ~1);
-    while (px_dst != line_end) {
-      uint32_t* px2_src = (uint32_t*)src;
-
-      *((uint32_t*)px_dst) = ((*px2_src & 0xFFFF0000) >> 16) | ((*px2_src & 0xFFFF) << 16);
-
-      src -= 2;
-      px_dst += 2;
+    if (odd) {
+      *--px_dst = *src++;
+      left--;
     }
 
-    if (copy_area.w & 1) {
-      *px_dst = *(src+1);
-      src--;
+    for (; left >= 8; left -= 8) {
+      auto from = (const pixel_pair_t*)src;
+      const uint32_t p0 = from[0];
+      const uint32_t p1 = from[1];
+      const uint32_t p2 = from[2];
+      const uint32_t p3 = from[3];
+      src += 8;
+
+      px_dst -= 8;
+      auto to = (pixel_pair_t*)px_dst;
+      to[3] = _swap_pixels(p0);
+      to[2] = _swap_pixels(p1);
+      to[1] = _swap_pixels(p2);
+      to[0] = _swap_pixels(p3);
     }
 
-    // ... and DMA back into SDRAM
+    for (; left > 0; left--) *--px_dst = *src++;
+
+    // ... and DMA back into SDRAM, once the line before is out. DMAWait() does
+    // nothing in the bootloader.
+    while (DMA2D->CR & DMA2D_CR_START);
     DMACopyBitmap(dst, copy_area.w, 1, 0, 0,
-                  _line_buffer, copy_area.w, 1, 0, 0,
+                  line_buffer, copy_area.w, 1, 0, 0,
                   copy_area.w, 1);
 
-    src += copy_area.w * 2;
+    _free_line ^= 1;
     dst -= LCD_W;
   }
 }
