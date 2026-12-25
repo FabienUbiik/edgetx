@@ -381,6 +381,53 @@ class Doubts(unittest.TestCase):
         self.assertEqual(t["recursive"], ["mixerTask"])
         self.assertTrue(t["at_least"])
 
+    def test_recursion_with_a_known_depth(self):
+        c = Code()
+        mixer(c)
+        c.at.update({"b": c.next + 12, "leaf": c.next + 24})
+        c.add("a", ["sub sp, #40", "bl @leaf", "bl @b"], 40)
+        c.add("b", ["sub sp, #60", "bl @a", "bl @b"], 60)
+        c.add("leaf", ["sub sp, #100", "bx lr"], 100)
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @b"], 8)
+        t = report(c.firmware(), config(recursion={"a": 2, "b": 3}))
+        t = t["tasks"][0]
+        self.assertEqual(t["need"], 200 + 8 + 3 * 60 + 2 * 40 + 100)
+        self.assertEqual(t["need"], 200 + sum(f[1] for f in t["chain"]))
+        self.assertEqual(t["chain"][1][0], "b")
+        self.assertFalse(t["at_least"])
+        # one of them without a limit: not known
+        t = report(c.firmware(), config(recursion={"b": 3}))["tasks"][0]
+        self.assertEqual(t["need"], 200 + 8 + 60 + 40 + 100)
+        self.assertTrue(t["at_least"])
+
+    def test_largest_variable_size(self):
+        c = Code()
+        mixer(c)
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}", "sub.w sp, sp, r3"], 8,
+              kind="dynamic")
+        t = report(c.firmware(), config(largest={"mixerTask": 256}))
+        t = t["tasks"][0]
+        self.assertEqual(t["need"], 200 + 8 + 256)
+        self.assertFalse(t["at_least"])
+
+    def test_pointer_that_is_not_called(self):
+        c = Code()
+        mixer(c)
+        c.add("_ZL9mixerTaskv", ["push {r4, lr}", "blx r3"], 8)
+        cfg = config()
+        cfg["tasks"][0]["unused"] = {"mixerTask": "always null"}
+        self.assertFalse(report(c.firmware(), cfg)["tasks"][0]["at_least"])
+
+    def test_task_without_fpu_registers(self):
+        for code, need in (("vldr s0, [r3]", 208), ("blx r3", 208),
+                           ("nop", 80)):
+            c = Code()
+            mixer(c)
+            c.add("deep", [code, "bx lr"], 0)
+            c.add("_ZL9mixerTaskv", ["push {r4, lr}", "bl @deep"], 8)
+            t = report(c.firmware(), config(task_switch_no_fpu=72))
+            self.assertEqual(t["tasks"][0]["need"], need, code)
+
     @staticmethod
     def graph(frames, calls):
         fw = mock.Mock(frames=frames, calls=calls)

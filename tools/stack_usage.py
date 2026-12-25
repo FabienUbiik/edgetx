@@ -23,22 +23,29 @@ switch figure includes. The handlers run on the main stack, listed apart.
 What this can not see, and says so ("at least"):
   - calls through a pointer or a virtual method. The config names what they
     reach ("edges"), the others are listed with their place in the source;
-  - recursion: each function is counted at most once per chain;
-  - alloca and arrays of a variable size: only the fixed part is counted.
+  - recursion: each function is counted at most once per chain, unless the
+    config says how often it can be in one ("recursion");
+  - alloca and arrays of a variable size: only the fixed part is counted,
+    unless the config says how large the rest can be ("largest").
 
 The config (JSON):
   task_switch  bytes that a task switch leaves on the stack of the task
+  task_switch_no_fpu  the same for a task that never uses the FPU registers
   tight        less spare than this gets a mark
   large        more spare than this, in percent of the stack, gets a mark
   skip_dirs    folders of --ci that are not part of this firmware
   tasks        name, stack (the symbol), chain (entry functions, outermost
-               first), never (functions that do not run on this task, and why)
+               first), never (functions that do not run on this task, and why),
+               unused (functions whose pointer this task does not call, and why)
   interrupts   stack ([lowest, highest] symbol), boot (function that runs on it
                before the tasks), levels (how many can interrupt each other),
-               frame (bytes per level), never
+               frame (bytes per level), never, unused
   edges        function with a call through a pointer: what it can call. The
                names have no arguments, * and ? are allowed for what is called.
                A name that is not in the firmware leaves the call unresolved
+  recursion    function that can call itself: how often it can be in one chain.
+               All functions of the recursion have to be named
+  largest      function with a variable size: the most bytes of that part
   never        functions that never run, and why
 """
 
@@ -159,6 +166,8 @@ class Firmware:
         self.calls = defaultdict(set)
         self.indirect = defaultdict(int)  # calls through a pointer
         self.taken = defaultdict(int)     # what its code takes
+        self.largest = {}   # variable size: the most, from the config
+        self.float = set()  # functions that use the registers of the FPU
         self.variable = set()
         self.frames = {}
         self.no_info = set()
@@ -246,6 +255,8 @@ class Firmware:
             if re.match(r"sp, (sp, )?(?!r7\b|fp\b|sp\b)[a-z]", operands) and \
                     mnemonic.startswith("mov"):
                 self.variable.add(function)
+            if mnemonic[0] == "v":
+                self.float.add(function)
             taken = stack_taken(mnemonic, operands)
             if taken is None:
                 self.variable.add(function)
@@ -314,10 +325,12 @@ class Firmware:
 class Graph:
     """The calls that one task can make"""
 
-    def __init__(self, firmware, edges, never):
+    def __init__(self, firmware, edges, never, depth=None, unused=()):
         self.fw = firmware
         self.edges = edges
         self.never = never
+        self.depth = depth or {}  # function: how often it can be in a chain
+        self.unused = unused      # functions whose pointer is not called
         self.best = {}
         self.group = {}   # function: its recursion, None without one
         self.done = set()
@@ -382,8 +395,14 @@ class Graph:
             for group in self.order(entry):
                 members = frozenset(group)
                 recursive = len(group) > 1 or group[0] in self.callees(group[0])
+                limited = recursive and all(f in self.depth for f in group)
                 for function in group:
-                    self.group[function] = members if recursive else None
+                    self.group[function] = \
+                        members if recursive and not limited else None
+                if limited:
+                    self.limit(members)
+                    self.done |= members
+                    continue
                 for function in group:
                     if recursive:
                         self.best[function] = self.search(function, members)
@@ -397,6 +416,17 @@ class Graph:
         below = max((self.best[c] for c in self.callees(function)
                      if c not in skip), key=lambda b: b[0], default=(0, []))
         return self.fw.frames[function] + below[0], [function] + below[1]
+
+    def limit(self, members):
+        """A recursion with a known depth: all of it, then the deepest exit"""
+        chain = [f for f in sorted(members) for _ in range(self.depth[f])]
+        total = sum(self.fw.frames[f] for f in chain)
+        below = max((self.best[c] for f in members for c in self.callees(f)
+                     if c not in members), key=lambda b: b[0], default=(0, []))
+        for function in members:
+            first = [function] + [f for f in chain if f != function] + \
+                [function] * (self.depth[function] - 1)
+            self.best[function] = total + below[0], first + below[1]
 
     def search(self, entry, members):
         """The deepest chain in a recursion that has each function once"""
@@ -443,9 +473,11 @@ class Graph:
         seen = self.reach(entries)
         return {
             "unresolved": sorted(f for f in seen if self.fw.indirect.get(f)
+                                 and f not in self.unused
                                  and not self.edges.get(f, ((), False))[1]),
             "recursive": sorted(f for f in seen if self.group.get(f)),
-            "variable": sorted(seen & self.fw.variable),
+            "variable": sorted(f for f in seen & self.fw.variable
+                               if f not in self.fw.largest),
         }
 
 
@@ -479,6 +511,17 @@ def report(firmware, config, vectors=()):
     firmware.add_unnamed(v & ~1 for v in vectors if v & 1)
     edges, find = expand(firmware, config, missing)
     always = set().union(*(find(n) for n in config.get("never", {})), set())
+    depth = {f: times for name, times in config.get("recursion", {}).items()
+             for f in find(name)}
+    for name, most in config.get("largest", {}).items():
+        for function in find(name):
+            firmware.largest[function] = most
+            firmware.frames[function] += most
+
+    def graph_of(item):
+        never = always.union(*(find(n) for n in item.get("never", {})))
+        unused = set().union(*(find(n) for n in item.get("unused", {})))
+        return Graph(firmware, edges, never, depth, unused)
     result = {"tasks": [], "interrupts": None}
 
     def chain_of(graph, functions):
@@ -501,32 +544,32 @@ def report(firmware, config, vectors=()):
         sizes = firmware.object_bases.get(task["stack"], [])
         if sizes:
             item["stack"] = max(size for _, size in sizes)
-        never = always | set().union(
-            *(find(n) for n in task.get("never", {})), set())
-        graph = Graph(firmware, edges, never)
+        graph = graph_of(task)
         entries = [entry(graph, find(n)) for n in task["chain"]]
         if None in entries or not sizes:
             item["error"] = "entry or stack not found"
             continue
-        depth, chain = graph.deepest(entries[-1])
+        deepest, chain = graph.deepest(entries[-1])
         outer = entries[:-1]
         item["chain"] = chain_of(graph, outer + chain)
-        item["need"] = (sum(firmware.frames[f] for f in outer) + depth +
-                        config["task_switch"])
-        item["spare"] = item["stack"] - item["need"]
         # the outer functions only call the next one, through a pointer
         describe(graph, entries[-1:], item)
+        item["switch"] = config["task_switch"]
+        if not item["at_least"] and not firmware.float & (
+                graph.reach(entries[-1:]) | set(outer)):
+            item["switch"] = config.get("task_switch_no_fpu", item["switch"])
+        item["need"] = (sum(firmware.frames[f] for f in outer) + deepest +
+                        item["switch"])
+        item["spare"] = item["stack"] - item["need"]
 
     interrupts = config.get("interrupts")
     if interrupts:
         low, high = (firmware.object_bases.get(n, [(None, 0)])[0][0]
                      for n in interrupts["stack"])
-        never = always | set().union(
-            *(find(n) for n in interrupts.get("never", {})), set())
-        graph = Graph(firmware, edges, never)
+        graph = graph_of(interrupts)
         boot = entry(graph, find(interrupts["boot"]))
         handlers = sorted(
-            set(v & ~1 for v in vectors if v & 1) - never -
+            set(v & ~1 for v in vectors if v & 1) - graph.never -
             set(find("Reset_Handler")))
         rows = sorted(((graph.deepest(h), h) for h in handlers),
                       key=lambda r: -r[0][0])
@@ -573,13 +616,14 @@ def print_report(result, config):
         print("%-12s %7s %7s %7s  %s" % (
             name, *("?" if v is None else v for v in values),
             verdict(item, config)))
-    print("\nbytes, a task switch (%d) included; %d functions, %d measured "
-          "from their code" % (config["task_switch"], result["functions"],
-                               result["without_info"]))
+    print("\nbytes, a task switch included; %d functions, %d measured from "
+          "their code" % (result["functions"], result["without_info"]))
     for name, item in rows:
         if item.get("need") is None:
             continue
         print("\n== %s" % name)
+        if "switch" in item:
+            print("%8d  task switch" % item["switch"])
         if name == "interrupts":
             print("start-up, then one handler per level:")
             for handler in item["handlers"][:config["interrupts"]["levels"]]:
