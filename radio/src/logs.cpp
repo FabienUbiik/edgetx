@@ -47,6 +47,18 @@ static bool logsWriteError = false;
 // logsWrite() runs in the timer task, logsClose() mostly in the UI task
 static volatile bool logsClosing = false;
 
+// After an error, wait before the file is opened again: with a card that does
+// not answer, each access blocks the timer task for 0.3 s
+#define LOGS_RETRY_DELAY 500  // 5 s
+static tmr10ms_t logsErrorTime = 0;
+static bool logsRetryLater = false;
+
+static void logsSetError()
+{
+  logsErrorTime = get_tmr10ms();
+  logsRetryLater = true;
+}
+
 static void logsFlush()
 {
   UINT len = logsBufferLen;
@@ -299,11 +311,17 @@ void logsWrite()
     {
     #endif
 
+      if (logsRetryLater) {
+        if ((tmr10ms_t)(get_tmr10ms() - logsErrorTime) < LOGS_RETRY_DELAY) return;
+        logsRetryLater = false;
+      }
+
       bool sdCardFull = sdIsFull();
 
       // check if file needs to be opened
       if (!g_oLogFile.obj.fs) {
         const char *result = sdCardFull ? STR_SDCARD_FULL_EXT : logsOpen();
+        if (result && !sdCardFull) logsSetError();
 
         // SD card is full or file open failed
         if (result) {
@@ -412,15 +430,19 @@ void logsWrite()
       div_t qr = div(g_vbat100mV, 10);
       logsPrintf("%d.%d\n", abs(qr.quot), abs(qr.rem));
 
-      if (logsWriteError && !error_displayed) {
-        error_displayed = STR_SDCARD_ERROR;
-        POPUP_WARNING_ON_UI_TASK(STR_SDCARD_ERROR, nullptr);
+      if (logsWriteError) {
+        if (!error_displayed) {
+          error_displayed = STR_SDCARD_ERROR;
+          POPUP_WARNING_ON_UI_TASK(STR_SDCARD_ERROR, nullptr);
+        }
         logsClose();
+        logsSetError();
       }
     }
   }
   else {
     error_displayed = nullptr;
+    logsRetryLater = false;
     logsClose();
     
     #if !defined(SIMU)
