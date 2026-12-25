@@ -32,7 +32,13 @@
 #endif
 
 #if !defined(DEBUG)
+#if defined(RADIO_TX16S)
+// The most that it needs (tools/stack_usage.py) and 25% to spare. Measured
+// with the default build options: check again when these change
+#define MIXER_STACK_SIZE       394
+#else
 #define MIXER_STACK_SIZE       400
+#endif
 #if FF_FS_EXFAT
 #define AUDIO_STACK_SIZE       512
 #else
