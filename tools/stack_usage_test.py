@@ -714,12 +714,14 @@ class Limits(unittest.TestCase):
         self.assertFalse(i["at_least"])
 
     def test_marks(self):
-        item = {"need": 1, "stack": 1000, "at_least": False}
+        item = {"need": 1, "stack": 1000, "at_least": False, "switch": 1}
         cfg = {"tight": 5, "large": 25}
         for spare, text in ((-1, "OVER"), (0, "tight"), (49, "tight"),
                             (50, "ok"), (250, "ok"), (251, "large")):
             self.assertEqual(
                 stack_usage.verdict(dict(item, spare=spare), cfg), text)
+        interrupts = {"need": 1, "stack": 9, "spare": 8, "at_least": False}
+        self.assertEqual(stack_usage.verdict(interrupts, cfg), "ok")
         item["at_least"] = True
         self.assertEqual(stack_usage.verdict(dict(item, spare=900), cfg),
                          "ok, needs at least this")

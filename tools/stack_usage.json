@@ -58,7 +58,9 @@
         "_task_stub",
         "cliTask"
       ],
+      "complete": true,
       "unused": {
+        "stm32_i2c_init": "no power pin for the I2C buses of this board, the pointer is null",
         "async_call": "only before the scheduler runs",
         "operator new": "only a handler for a full memory, none is set"
       }
@@ -209,34 +211,6 @@
     "adcRead": ["adc_start_read", "adc_wait_completion"],
     "afhds3::Transport::sendBuffer": ["stm32_serial_send_buffer", "stm32_softserial_tx_send_buffer"],
     "audioTimerCountdown": ["??_playNumber", "??_playDuration"],
-    "cliExecCommand": [
-      "cliBeep",
-      "cliLs",
-      "cliRead",
-      "cliReadSD",
-      "cliTestSD",
-      "cliPlay",
-      "cliReboot",
-      "cliSet",
-      "cliSerialPassthrough",
-      "cliHelp",
-      "cliResetGT911",
-      "cliTriggerEM"
-    ],
-    "cliExecLine": [
-      "cliBeep",
-      "cliLs",
-      "cliRead",
-      "cliReadSD",
-      "cliTestSD",
-      "cliPlay",
-      "cliReboot",
-      "cliSet",
-      "cliSerialPassthrough",
-      "cliHelp",
-      "cliResetGT911",
-      "cliTriggerEM"
-    ],
     "cliGetBaudRate": ["usbSerialBaudRate", "stm32_serial_get_baudrate"],
     "cliPutc": ["usbSerialPutc", "stm32_serial_send_byte"],
     "cliReadSD": ["sdio_read", "sdio_ioctl", "usbSerialPutc", "stm32_serial_send_byte"],
@@ -259,7 +233,7 @@
       "stm32_serial_send_byte"
     ],
     "cliSerialPrintf": ["usbSerialPutc", "stm32_serial_send_byte"],
-    "cliSerialPutc": ["usbSerialPutc", "stm32_serial_send_byte"],
+    "cliSet": ["_internal_module_set_bootcmd"],
     "cliTask": [
       "cliBeep",
       "cliLs",

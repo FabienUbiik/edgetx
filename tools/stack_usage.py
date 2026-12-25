@@ -652,7 +652,9 @@ def verdict(item, config):
         item["stack"] else "ok"
     if item["at_least"]:
         return text + ", needs at least this"
-    if 100 * item["spare"] > config.get("large", 100) * item["stack"]:
+    # only for the tasks: the stack of the interrupts is also for the start-up
+    if "switch" in item and \
+            100 * item["spare"] > config.get("large", 100) * item["stack"]:
         return "large"
     return text
 
