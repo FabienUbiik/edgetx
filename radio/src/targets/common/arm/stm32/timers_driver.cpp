@@ -114,8 +114,52 @@ static inline void _interrupt_1ms()
   }
 }
 
+static volatile bool adcTimeoutPending = false;
+
+bool timersStartAdcTimeout(uint32_t us)
+{
+  // The mixer IRQ relays the timeout at a FreeRTOS-safe priority. Before
+  // it is enabled the ADC driver uses its startup polling path.
+  if (!(MIXER_SCHEDULER_TIMER->CR1 & TIM_CR1_CEN)) return false;
+
+  // Program the compare and discard any stale match without being
+  // preempted between reading CNT and clearing CC1IF.
+  auto mask = __get_PRIMASK();
+  __disable_irq();
+  uint32_t match = MS_TIMER->CNT + us;
+  MS_TIMER->CCR1 = match >= 1000 ? match - 1000 : match;
+  MS_TIMER->SR = ~TIM_SR_CC1IF;
+  MS_TIMER->DIER |= TIM_DIER_CC1IE;
+  __set_PRIMASK(mask);
+  return true;
+}
+
+void timersCancelAdcTimeout()
+{
+  MS_TIMER->DIER &= ~TIM_DIER_CC1IE;
+  adcTimeoutPending = false;
+}
+
+bool timersTakeAdcTimeout()
+{
+  if (!adcTimeoutPending) return false;
+  adcTimeoutPending = false;
+  return true;
+}
+
 extern "C" void MS_TIMER_IRQHandler()
 {
-  MS_TIMER->SR &= ~TIM_SR_UIF;
-  _interrupt_1ms();
+  // Clear only the flags we handle. A compare at CNT=0 can coincide with
+  // the update, and a compare alone must never advance the system clock.
+  auto status = MS_TIMER->SR;
+  if ((status & TIM_SR_CC1IF) && (MS_TIMER->DIER & TIM_DIER_CC1IE)) {
+    MS_TIMER->DIER &= ~TIM_DIER_CC1IE;
+    MS_TIMER->SR = ~TIM_SR_CC1IF;
+    adcTimeoutPending = true;
+    NVIC_SetPendingIRQ(MIXER_SCHEDULER_TIMER_IRQn);
+  }
+  if (status & TIM_SR_UIF) {
+    MS_TIMER->SR = ~TIM_SR_UIF;
+    _interrupt_1ms();
+  }
 }

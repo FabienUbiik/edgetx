@@ -45,6 +45,7 @@
 #if defined(FREE_RTOS) && !defined(BOOT)
   #define ADC_SLEEP
   #include "os/task.h"
+  #include "timers_driver.h"
   #include <FreeRTOS/include/FreeRTOS.h>
   #include <FreeRTOS/include/semphr.h>
 #endif
@@ -75,9 +76,6 @@ static bool adc_init()
 // A read takes about 0.2 ms on STM32F4. The mixer has the highest priority:
 // let it sleep meanwhile, so that the other tasks can use this time.
 
-// 1 to 2 ms: a timeout of 1 tick may end right away
-#define ADC_SLEEP_TICKS 2
-
 static StaticSemaphore_t _adc_done_struct;
 static SemaphoreHandle_t _adc_done = nullptr;
 
@@ -92,7 +90,7 @@ static void adc_prepare_sleep()
 {
   // Before the scheduler runs, creating the semaphore would leave the
   // interrupts masked: these reads are waited for without sleeping
-  if (!scheduler_is_running()) return;
+  if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) return;
 
   if (!_adc_done) {
     _adc_done = xSemaphoreCreateBinaryStatic(&_adc_done_struct);
@@ -125,11 +123,18 @@ static void adc_wait_completion()
   // so it's probably better to poll it first
   if (n_ADC_spi > 0) ads79xx_adc_wait_completion(&_ADC_spi[0], _ADC_inputs);
 #endif
+  bool poll = true;
 #if defined(ADC_SLEEP)
-  if (_adc_done) xSemaphoreTake(_adc_done, ADC_SLEEP_TICKS);
+  if (_adc_done && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING &&
+      timersStartAdcTimeout(ADC_SAMPLING_TIMEOUT_US)) {
+    // Both completion and the 500 us alarm wake us. Two ticks are only
+    // a failsafe if the timer interrupt itself stops working.
+    xSemaphoreTake(_adc_done, 2);
+    timersCancelAdcTimeout();
+    poll = false;
+  }
 #endif
-  // returns at once when completed, and handles the timeout
-  stm32_hal_adc_wait_completion(_ADC_adc, n_ADC, _ADC_inputs, n_inputs);
+  stm32_hal_adc_wait_completion(poll);
 #if defined(SIXPOS_SWITCH_INDEX)
   sixPosUpdateFromAdc();
 #endif

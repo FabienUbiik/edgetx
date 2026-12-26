@@ -20,8 +20,10 @@
  */
 
 #include "mixer_scheduler.h"
+#include "stm32_adc.h"
 #include "stm32_hal_ll.h"
 #include "stm32_timer.h"
+#include "timers_driver.h"
 
 #include "FreeRTOSConfig.h"
 #include "hal.h"
@@ -87,7 +89,15 @@ void mixerSchedulerSoftTrigger() {
 
 extern "C" void MIXER_SCHEDULER_TIMER_IRQHandler(void)
 {
-  MIXER_SCHEDULER_TIMER->SR &= ~TIM_SR_UIF; // clear flag
+  if (timersTakeAdcTimeout()) stm32_hal_adc_timeout_isr();
+
+  // A relayed ADC timeout must neither trigger a mixer run nor consume
+  // a boundary that the running mixer still needs to count as an overrun.
+  if (!(MIXER_SCHEDULER_TIMER->DIER & TIM_DIER_UIE) ||
+      !(MIXER_SCHEDULER_TIMER->SR & TIM_SR_UIF))
+    return;
+
+  MIXER_SCHEDULER_TIMER->SR = ~TIM_SR_UIF;
   mixerSchedulerDisableTrigger();
 
   // set next period

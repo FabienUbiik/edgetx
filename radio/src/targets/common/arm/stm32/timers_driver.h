@@ -33,6 +33,11 @@ void timersInit();
 uint32_t timersGetMsTick();
 uint32_t timersGetUsTick();
 
+// One-shot compare on the 1 ms timebase, independent of mixer heartbeats.
+bool timersStartAdcTimeout(uint32_t us);
+void timersCancelAdcTimeout();
+bool timersTakeAdcTimeout();
+
 // 10 ms ticks counted by the 1 ms timer interrupt. Unlike get_tmr10ms(),
 // advanced by per10ms() in the RTOS timer task, it keeps counting when that
 // task does not get the CPU: the mixer times everything it does with it, so

@@ -40,8 +40,6 @@
   #define OVERSAMPLING 4
 #endif
 
-#define SAMPLING_TIMEOUT_US 500
-
 // Please note that we use the same prio for DMA TC and ADC IRQs
 // to avoid issues with preemption between these 2
 #define ADC_IRQ_PRIO   configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY
@@ -783,25 +781,26 @@ static void copy_adc_values(uint16_t* src, const stm32_adc_t* adc,
   }
 }
 
-void stm32_hal_adc_wait_completion(const stm32_adc_t* ADCs, uint8_t n_ADC,
-                                   const stm32_adc_input_t* inputs, uint8_t n_inputs)
+void stm32_hal_adc_wait_completion(bool poll)
 {
-  (void)ADCs;
-  (void)n_ADC;
-  (void)inputs;
-  (void)n_inputs;
-
-  auto timeout = timersGetUsTick();
-  while(!_adc_completed) {
-    // busy wait
-    if ((uint32_t)(timersGetUsTick() - timeout) >= SAMPLING_TIMEOUT_US) {
-      _adc_timeout_error = true;
-      return;
+  if (poll) {
+    auto start = timersGetUsTick();
+    while (!_adc_completed &&
+           timersGetUsTick() - start < ADC_SAMPLING_TIMEOUT_US) {
     }
   }
+  if (!_adc_completed) _adc_timeout_error = true;
 }
 
 void stm32_hal_adc_set_completed_cb(void (*cb)()) { _adc_completed_cb = cb; }
+
+void stm32_hal_adc_timeout_isr()
+{
+  // Same interrupt priority as completion. Whichever wins owns the wakeup.
+  if (_adc_completed) return;
+  _adc_timeout_error = true;
+  if (_adc_completed_cb) _adc_completed_cb();
+}
 
 void stm32_hal_adc_disable_oversampling()
 {

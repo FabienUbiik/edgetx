@@ -69,11 +69,14 @@ bool stm32_hal_adc_init(const stm32_adc_t* ADCs, uint8_t n_ADC,
 bool stm32_hal_adc_start_read(const stm32_adc_t* ADCs, uint8_t n_ADC,
                               const stm32_adc_input_t* inputs, uint8_t n_inputs);
 
-void stm32_hal_adc_wait_completion(const stm32_adc_t* ADCs, uint8_t n_ADC,
-                                   const stm32_adc_input_t* inputs, uint8_t n_inputs);
+constexpr uint32_t ADC_SAMPLING_TIMEOUT_US = 500;
 
-// The callback runs in the interrupt that completes a read
+// Only poll if the caller could not sleep waiting for the interrupt.
+void stm32_hal_adc_wait_completion(bool poll);
+
+// The callback runs in the completion or timeout interrupt.
 void stm32_hal_adc_set_completed_cb(void (*cb)());
+void stm32_hal_adc_timeout_isr();
 
 void stm32_hal_adc_disable_oversampling();
 

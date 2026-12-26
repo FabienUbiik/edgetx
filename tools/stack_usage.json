@@ -475,6 +475,7 @@
     "spGimbalInit": ["stm32_serial_init"],
     "stm32_hal_adc_dma_isr": ["adc_done_isr"],
     "stm32_hal_adc_isr": ["adc_done_isr"],
+    "stm32_hal_adc_timeout_isr": ["adc_done_isr"],
     "stm32_pulse_dma_tc_isr": ["stm32_softserial_tx_dma_tc_isr"],
     "stm32_softserial_tx_dma_tc_isr": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
     "stm32_softserial_tx_send_buffer": ["_conv_byte_8n1", "_conv_byte_8e2", "_conv_byte_pxx1"],
