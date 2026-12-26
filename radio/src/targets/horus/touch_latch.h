@@ -40,17 +40,25 @@ class TouchLatch
       if (!touching) {
         touching = true;
         told = false;
-        last.down = now;
+        hasMissed = false;
+        moved = false;
+        start = {x, y};
+        downTime = now;
+      } else if (abs(x - start.x) >= SLIDE_RANGE ||
+                 abs(y - start.y) >= SLIDE_RANGE) {
+        // Remember excursions even if the finger returns to its origin.
+        moved = true;
+        slide = {x, y};
       }
-      last.x = x;
-      last.y = y;
+      last = {x, y};
     } else if (touching) {
       touching = false;
-      last.up = now;
       if (told) {
         endOfTold = now;
-      } else {
-        missed = last;
+        pendingSlide = moved;
+        endSlide = slide;
+      } else if (!moved) {
+        missedUp = now;
         hasMissed = true;
       }
     }
@@ -66,9 +74,15 @@ class TouchLatch
 
     if (st.event == TE_DOWN || st.event == TE_SLIDE) {
       if (touching && told) {
-        move(st);
+        move(st, st.event == TE_DOWN && moved ? slide : last);
+      } else if (st.event == TE_DOWN && pendingSlide) {
+        // The UI saw the press but missed the move. Deliver it before
+        // releasing, even if another finger is already down.
+        move(st, endSlide);
+        st.late = true;
       } else {
         // a new touch that began meanwhile comes after this release
+        pendingSlide = false;
         st.event = (st.event == TE_SLIDE) ? TE_SLIDE_END : TE_UP;
         st.time = endOfTold;
         st.late = touching || hasMissed;
@@ -76,53 +90,49 @@ class TouchLatch
       return true;
     }
 
-    if (touching) {
-      told = true;
-      down(st, last);
-    } else if (hasMissed) {
-      endOfTold = missed.up;
-      down(st, missed);
-      st.late = true;
-    } else {
+    if (!touching && !hasMissed) {
       st.event = TE_NONE;
       return false;
     }
+    told = touching;
+    st.event = TE_DOWN;
+    st.startX = st.x = start.x;
+    st.startY = st.y = start.y;
+    st.time = downTime;
+    st.late = hasMissed;
+    if (hasMissed) endOfTold = missedUp;
     hasMissed = false;
     return true;
   }
 
  private:
-  struct Touch {
+  struct Point {
     short x;
     short y;
-    uint32_t down;
-    uint32_t up;
   };
 
-  Touch last = {};         // the current touch, or the last one
-  Touch missed = {};       // was over before it was read
+  Point start = {};
+  Point last = {};
+  Point slide = {};        // latest point outside the tap threshold
+  Point endSlide = {};     // retained until the UI sees the release
+  uint32_t downTime = 0;
+  uint32_t missedUp = 0;
   uint32_t endOfTold = 0;  // release of the touch in the last events
   bool touching = false;
+  bool moved = false;
+  bool pendingSlide = false;
   bool told = false;       // the UI knows about the current touch
   bool hasMissed = false;
 
-  static void down(TouchState& st, const Touch& touch)
+  static void move(TouchState& st, Point pos)
   {
-    st.event = TE_DOWN;
-    st.startX = st.x = touch.x;
-    st.startY = st.y = touch.y;
-    st.time = touch.down;
-  }
-
-  void move(TouchState& st) const
-  {
-    st.deltaX = last.x - st.x;
-    st.deltaY = last.y - st.y;
+    st.deltaX = pos.x - st.x;
+    st.deltaY = pos.y - st.y;
     if (st.event == TE_SLIDE || abs(st.deltaX) >= SLIDE_RANGE ||
         abs(st.deltaY) >= SLIDE_RANGE) {
       st.event = TE_SLIDE;
-      st.x = last.x;
-      st.y = last.y;
+      st.x = pos.x;
+      st.y = pos.y;
     }
     st.time = 0;
   }

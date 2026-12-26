@@ -87,6 +87,66 @@ TEST(TouchLatch, tapThatWasNotRead)
   EXPECT_FALSE(latch.next(st));
 }
 
+TEST(TouchLatch, missedSwipeIsNotATapAtItsEndpoint)
+{
+  TouchLatch latch;
+  TouchState st = {};
+  latch.sample(true, 30, 50, 1000);
+  latch.sample(true, 130, 50, 1030);
+  latch.sample(true, 230, 50, 1060);
+  latch.sample(false, 0, 0, 1090);
+  EXPECT_FALSE(latch.next(st));
+
+  // The next tap still works, including small movements.
+  latch.sample(true, 100, 50, 1100);
+  latch.sample(true, 100, 50 + SLIDE_RANGE - 1, 1130);
+  latch.sample(false, 0, 0, 1160);
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_DOWN);
+  EXPECT_TRUE(st.late);
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_UP);
+  EXPECT_FALSE(latch.next(st));
+}
+
+TEST(TouchLatch, gradualSwipeBackToOriginSupersedesAnOlderTap)
+{
+  TouchLatch latch;
+  TouchState st = {};
+  latch.sample(true, 10, 10, 1000);
+  latch.sample(false, 0, 0, 1030);
+  latch.sample(true, 100, 50, 1100);
+  latch.sample(true, 100, 50 - SLIDE_RANGE / 2, 1130);
+  latch.sample(true, 100, 50 - SLIDE_RANGE, 1160);
+  latch.sample(true, 100, 50, 1190);
+  latch.sample(false, 0, 0, 1220);
+  EXPECT_FALSE(latch.next(st));
+}
+
+TEST(TouchLatch, liveSwipeKeepsItsOriginAndMoveBeforeRelease)
+{
+  TouchLatch latch;
+  TouchState st = {};
+  latch.sample(true, 30, 50, 1000);
+  latch.sample(true, 130, 50, 1030);
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_DOWN);
+  EXPECT_EQ(st.x, 30);
+  latch.sample(true, 230, 50, 1060);
+  latch.sample(false, 0, 0, 1090);
+  latch.sample(true, 45, 15, 1120);
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_SLIDE);
+  EXPECT_EQ(st.deltaX, 200);
+  EXPECT_TRUE(st.late);
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_SLIDE_END);
+  EXPECT_EQ(st.time, 1090u);
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_DOWN);
+  EXPECT_EQ(st.x, 45);
+}
+
 TEST(TouchLatch, onlyTheLastTapIsKept)
 {
   TouchLatch latch;
