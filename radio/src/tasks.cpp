@@ -45,6 +45,17 @@
 task_handle_t menusTaskId;
 TASK_DEFINE_STACK(menusStack, MENUS_STACK_SIZE);
 
+#if defined(TP_ST1633) && !defined(SIMU)
+task_handle_t touchTaskId;
+// Keep the optional poller in regular RAM. The mixer and audio use CCM.
+#if defined(RADIO_TX16S) && !defined(DEBUG)
+// Allow 552 bytes even with a full FPU context and keep 25% free.
+static StackType_t __ALIGNED(8) touchStack[184];
+#else
+static StackType_t __ALIGNED(8) touchStack[512];
+#endif
+#endif
+
 #if defined(AUDIO)
 task_handle_t audioTaskId;
 TASK_DEFINE_STACK(audioStack, AUDIO_STACK_SIZE);
@@ -172,6 +183,13 @@ void tasksStart()
 #endif
 
   timer10msStart();
+
+#if defined(TP_ST1633) && !defined(SIMU)
+  if (touchST1633Flag) {
+    task_create(&touchTaskId, touchST1633Task, "touch", touchStack,
+                DIM(touchStack), MENUS_TASK_PRIO);
+  }
+#endif
 
   task_create(&menusTaskId, menusTask, "menus", menusStack, MENUS_STACK_SIZE,
               MENUS_TASK_PRIO);

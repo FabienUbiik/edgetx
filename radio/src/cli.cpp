@@ -1067,6 +1067,13 @@ int cliStackInfo(const char ** argv)
   cliSerialPrint("[MIXER] %d available / %d bytes",
                  task_get_stack_usage(&mixerTaskId),
                  task_get_stack_size(&mixerTaskId));
+#if defined(TP_ST1633) && !defined(SIMU)
+  if (task_get_stack_size(&touchTaskId)) {
+    cliSerialPrint("[TOUCH] %d available / %d bytes",
+                   task_get_stack_usage(&touchTaskId),
+                   task_get_stack_size(&touchTaskId));
+  }
+#endif
 #if defined(AUDIO)
   cliSerialPrint("[AUDIO] %d available / %d bytes",
                  task_get_stack_usage(&audioTaskId),

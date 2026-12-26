@@ -80,6 +80,10 @@
 
 extern task_handle_t menusTaskId;
 
+#if defined(TP_ST1633) && !defined(SIMU)
+extern task_handle_t touchTaskId;
+#endif
+
 #if defined(AUDIO)
 extern task_handle_t audioTaskId;
 #endif

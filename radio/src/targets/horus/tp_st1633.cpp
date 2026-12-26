@@ -33,6 +33,7 @@
 #include "timers_driver.h"
 #include "touch_latch.h"
 
+#include "os/sleep.h"
 #include "os/task.h"
 #include "os/time.h"
 
@@ -48,7 +49,7 @@
 #define ST1633_FINGER_LEN       4    // bytes per finger, only one is read
 #define ST1633_I2C_TIMEOUT      10   // ms
 #define ST1633_READY_TIMEOUT    200  // ms
-#define ST1633_POLL_TICKS       3    // x 10 ms
+#define ST1633_POLL_PERIOD      30   // ms
 #define ST1633_RETRY_PERIOD     500  // ms, once the controller stops answering
 
 bool touchST1633Flag = false;
@@ -58,14 +59,9 @@ uint16_t touchST1633RawX = 0;
 uint16_t touchST1633RawY = 0;
 uint32_t touchST1633hiccups = 0;
 
+extern bool suspendI2CTasks;
+
 static TouchLatch latch;
-
-// Set by the timers task when a read fails, cleared by the UI task once the
-// controller answers again. Only one of them uses the bus at a time.
-static volatile bool busFailed = false;
-static uint32_t lastTry = 0;
-static uint32_t retryPeriod = 0;
-
 static TouchState internalTouchState = {};
 
 static bool I2C_ST1633_ReadRegister(uint8_t reg, uint8_t* buf, uint8_t len)
@@ -115,7 +111,6 @@ bool touchST1633Init()
   touchST1633ResX = resX;
   touchST1633ResY = resY;
   touchST1633Flag = true;
-  busFailed = false;
   TRACE("ST1633 chip detected, resolution %u x %u", resX, resY);
   return true;
 }
@@ -168,57 +163,38 @@ static bool readFinger(bool& touched, uint16_t& x, uint16_t& y)
   return true;
 }
 
-// Called every 10 ms by the timers task, so that short taps are seen even when
-// the UI task is slow. One read takes about 0.2 ms.
-void touchST1633Poll()
+// A read normally takes about 0.2 ms, but a failed transfer can wait tens
+// of milliseconds. Keep both the read and recovery off the timers task.
+void touchST1633Task()
 {
-  if (!touchST1633Flag || busFailed) return;
+  uint32_t period = ST1633_POLL_PERIOD;
+  while (task_running()) {
+    sleep_ms(period);
+    if (suspendI2CTasks || !touchST1633Flag) continue;
 
-  static uint8_t ticks = 0;
-  if (++ticks < ST1633_POLL_TICKS) return;
-  ticks = 0;
+    period = ST1633_POLL_PERIOD;
+    bool touched = false;
+    uint16_t x = 0, y = 0;
+    if (stm32_i2c_is_busy(TOUCH_I2C_BUS) || !readFinger(touched, x, y)) {
+      touchST1633hiccups++;
+      TRACE("ST1633 I2C read error");
+      reInitBus();
+      if (!readFinger(touched, x, y)) {
+        // Release a held touch and give the controller time to restart.
+        resetChip();
+        period = ST1633_RETRY_PERIOD;
+      }
+    }
 
-  // On a stuck bus the read would wait for 25 ms, and with it the keys
-  bool touched = false;
-  uint16_t x = 0, y = 0;
-  if (!stm32_i2c_is_busy(TOUCH_I2C_BUS) && readFinger(touched, x, y)) {
+    // Only the latch is shared with the UI. Never suspend around I2C.
+    scheduler_suspend();
     latch.sample(touched, x, y, time_get_ms());
-  } else {
-    // This task must not wait for the bus to recover: the UI task does it, and
-    // polling stops until then
-    retryPeriod = 0;
-    busFailed = true;
-  }
-}
-
-static void recover()
-{
-  if (time_get_ms() - lastTry < retryPeriod) return;
-
-  touchST1633hiccups++;
-  TRACE("ST1633 I2C read error");
-
-  // Try once more on a fresh bus. If that fails too, release the touch and
-  // reset the controller: it has the whole retry period to come back.
-  bool touched = false;
-  uint16_t x = 0, y = 0;
-  reInitBus();
-  bool success = readFinger(touched, x, y);
-  latch.sample(touched, x, y, time_get_ms());
-  if (success) {
-    busFailed = false;
-  } else {
-    resetChip();
-    retryPeriod = ST1633_RETRY_PERIOD;
-    lastTry = time_get_ms();
+    scheduler_resume();
   }
 }
 
 bool touchST1633EventOccured()
 {
-  if (busFailed) recover();
-
-  // The timers task has a higher priority than this one
   scheduler_suspend();
   bool event = latch.next(internalTouchState);
   scheduler_resume();

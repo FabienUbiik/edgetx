@@ -38,8 +38,8 @@ extern uint32_t touchST1633hiccups;
 // Look for the controller. The I2C bus is up and the reset pulse has been sent.
 bool touchST1633Init();
 
-// Poll the controller, every 10 ms
-void touchST1633Poll();
+// Poll and recover the controller independently of the UI and software timers.
+void touchST1633Task();
 
 // Read the next event. Returns true while the panel is touched, and once more
 // for the release: an idle panel must not look like user activity.

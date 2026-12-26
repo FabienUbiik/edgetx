@@ -41,6 +41,19 @@
       }
     },
     {
+      "name": "touch",
+      "stack": "touchStack",
+      "chain": [
+        "_task_stub",
+        "touchST1633Task"
+      ],
+      "complete": true,
+      "unused": {
+        "stm32_i2c_init": "I2C bus 1 has no power callback",
+        "stm32_i2c_deinit": "I2C bus 1 has no power callback"
+      }
+    },
+    {
       "name": "menus",
       "stack": "menusStack",
       "chain": [
