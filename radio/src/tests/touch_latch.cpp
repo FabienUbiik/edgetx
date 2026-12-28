@@ -87,6 +87,25 @@ TEST(TouchLatch, tapThatWasNotRead)
   EXPECT_FALSE(latch.next(st));
 }
 
+TEST(TouchLatch, duplicateInterruptAndPollSamplesKeepOneTap)
+{
+  TouchLatch latch;
+  TouchState st = {};
+  latch.sample(true, 100, 50, 1000);   // interrupt
+  latch.sample(true, 100, 50, 1005);   // other edge of the pulse
+  latch.sample(true, 100, 50, 1035);   // no more interrupts
+  latch.sample(false, 0, 0, 1065);     // timeout catches the release
+  latch.sample(false, 0, 0, 1070);     // late interrupt
+
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_DOWN);
+  EXPECT_EQ(st.time, 1000u);
+  ASSERT_TRUE(latch.next(st));
+  EXPECT_EQ(st.event, TE_UP);
+  EXPECT_EQ(st.time, 1065u);
+  EXPECT_FALSE(latch.next(st));
+}
+
 TEST(TouchLatch, missedSwipeIsNotATapAtItsEndpoint)
 {
   TouchLatch latch;

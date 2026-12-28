@@ -257,6 +257,14 @@ class AnaCalibratedViewWindow : public AnaViewWindow
       });
       lv_obj_set_grid_cell(lblRaw->getLvObj(), LV_GRID_ALIGN_STRETCH, 0, 5,
                            LV_GRID_ALIGN_CENTER, 0, 1);
+#if PORTRAIT
+      line = newLine(grid);
+#endif
+      auto lblIrq = new DynamicText(line, rect_t{}, []() {
+        return "IRQ edges: " + std::to_string(touchST1633Interrupts());
+      });
+      lv_obj_set_grid_cell(lblIrq->getLvObj(), LV_GRID_ALIGN_STRETCH,
+                           TSI2CEventsCol, 5, LV_GRID_ALIGN_CENTER, 0, 1);
     }
 #endif
 #endif

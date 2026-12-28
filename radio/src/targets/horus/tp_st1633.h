@@ -25,8 +25,7 @@
 
 #include "touch.h"
 
-// Sitronix ST1633, used when no GT911 answers. It is polled: its interrupt
-// line is not used.
+// Sitronix ST1633, used when no GT911 answers. Both use TOUCH_INT_GPIO.
 
 extern bool touchST1633Flag;
 extern uint16_t touchST1633ResX;  // resolution reported by the controller
@@ -38,12 +37,13 @@ extern uint32_t touchST1633hiccups;
 // Look for the controller. The I2C bus is up and the reset pulse has been sent.
 bool touchST1633Init();
 
-// Poll and recover the controller independently of the UI and software timers.
+// Read on interrupts or a polling timeout, independently of the UI and timers.
 void touchST1633Task();
+uint32_t touchST1633Interrupts();
 
 // Read the next event. Returns true while the panel is touched, and once more
 // for the release: an idle panel must not look like user activity.
 bool touchST1633EventOccured();
 
-// Last polled state (no I2C access)
+// Last sampled state (no I2C access)
 TouchState touchST1633Read();

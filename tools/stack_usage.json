@@ -304,7 +304,7 @@
     "es_playNumber": ["es_playNumber"],
     "evalTimers": ["??_playDuration"],
     "EXTI15_10_IRQHandler": ["rotaryEncoderStartDelay", "trigger_intmodule_heartbeat"],
-    "EXTI2_IRQHandler": ["_gt911_exti_isr"],
+    "EXTI2_IRQHandler": ["_gt911_exti_isr", "_st1633_exti_isr"],
     "EXTI4_IRQHandler": ["_crsf_extmodule_frame_received"],
     "EXTI9_5_IRQHandler": ["_softserial_exti"],
     "flysky_gimbal_deinit": ["stm32_serial_deinit"],

@@ -26,9 +26,8 @@
 
 #include "touch.h"
 
-// Turns the samples of a polled touch controller into touch events. Samples
-// come at a steady pace, events are read by the UI task, which may be much
-// slower: a tap that is over before it was read is kept, but only the last one.
+// The UI may read events more slowly than the controller is sampled.
+// Keep the last tap that ended before the UI could read it.
 //
 // sample() must not be interrupted by next() and the other way round.
 class TouchLatch

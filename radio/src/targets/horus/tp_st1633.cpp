@@ -21,7 +21,7 @@
 
 #include "tp_st1633.h"
 
-#include <stdlib.h>
+#include <atomic>
 
 #include "debug.h"
 #include "delays_driver.h"
@@ -49,7 +49,8 @@
 #define ST1633_FINGER_LEN       4    // bytes per finger, only one is read
 #define ST1633_I2C_TIMEOUT      10   // ms
 #define ST1633_READY_TIMEOUT    200  // ms
-#define ST1633_POLL_PERIOD      30   // ms
+#define ST1633_POLL_PERIOD      30   // ms without an interrupt
+#define ST1633_IRQ_INTERVAL      5   // ms between interrupt-driven reads
 #define ST1633_RETRY_PERIOD     500  // ms, once the controller stops answering
 
 bool touchST1633Flag = false;
@@ -63,6 +64,24 @@ extern bool suspendI2CTasks;
 
 static TouchLatch latch;
 static TouchState internalTouchState = {};
+static std::atomic<TaskHandle_t> touchWorker{nullptr};
+static std::atomic<uint32_t> irqCount{0};
+
+static void _st1633_exti_isr()
+{
+  // The panel is detected before the scheduler and the worker start.
+  auto worker = touchWorker.load(std::memory_order_acquire);
+  if (!worker) return;
+
+  BaseType_t woken = pdFALSE;
+  vTaskNotifyGiveFromISR(worker, &woken);
+  portYIELD_FROM_ISR(woken);
+}
+
+uint32_t touchST1633Interrupts()
+{
+  return irqCount.load(std::memory_order_relaxed);
+}
 
 static bool I2C_ST1633_ReadRegister(uint8_t reg, uint8_t* buf, uint8_t len)
 {
@@ -111,6 +130,9 @@ bool touchST1633Init()
   touchST1633ResX = resX;
   touchST1633ResY = resY;
   touchST1633Flag = true;
+  // PH2 is shared with the alternative GT911. Either edge is a hint to
+  // read the controller. Only the finger data determines press or release.
+  gpio_init_int(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_BOTH, _st1633_exti_isr);
   TRACE("ST1633 chip detected, resolution %u x %u", resX, resY);
   return true;
 }
@@ -167,12 +189,22 @@ static bool readFinger(bool& touched, uint16_t& x, uint16_t& y)
 // of milliseconds. Keep both the read and recovery off the timers task.
 void touchST1633Task()
 {
-  uint32_t period = ST1633_POLL_PERIOD;
+  touchWorker.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
+  uint32_t quietMs = 0;
   while (task_running()) {
-    sleep_ms(period);
+    // A notification cannot shorten the reset delay. Coalesce edges during
+    // a burst so a noisy pin cannot keep the worker on the bus continuously.
+    if (quietMs) sleep_ms(quietMs);
+    uint32_t waitMs = quietMs < ST1633_POLL_PERIOD
+                          ? ST1633_POLL_PERIOD - quietMs : 0;
+    auto edges = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(waitMs));
+    if (edges) irqCount.fetch_add(edges, std::memory_order_relaxed);
+    quietMs = edges ? ST1633_IRQ_INTERVAL : 0;
+
+    // The timeout still samples held fingers and releases, even if INT
+    // never fires or stops firing midway through a gesture.
     if (suspendI2CTasks || !touchST1633Flag) continue;
 
-    period = ST1633_POLL_PERIOD;
     bool touched = false;
     uint16_t x = 0, y = 0;
     if (stm32_i2c_is_busy(TOUCH_I2C_BUS) || !readFinger(touched, x, y)) {
@@ -182,7 +214,7 @@ void touchST1633Task()
       if (!readFinger(touched, x, y)) {
         // Release a held touch and give the controller time to restart.
         resetChip();
-        period = ST1633_RETRY_PERIOD;
+        quietMs = ST1633_RETRY_PERIOD;
       }
     }
 
