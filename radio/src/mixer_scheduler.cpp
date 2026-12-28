@@ -76,35 +76,50 @@ bool mixerSchedulerIsOverloaded()
          timersGetMsTick() - _last_overrun_ms < MIXER_OVERLOAD_HOLD_MS;
 }
 
-// Global trigger flag
-
-// Mixer schedule
 struct MixerSchedule {
-
-  // period in us
   volatile uint16_t period;
+  volatile uint16_t adjusted;
 };
 
 static MixerSchedule mixerSchedules[NUM_MODULES];
 
-uint16_t getMixerSchedulerPeriod()
+static const MixerSchedule& activeSchedule()
 {
 #if defined(HARDWARE_INTERNAL_MODULE)
   if (mixerSchedules[INTERNAL_MODULE].period) {
-    return mixerSchedules[INTERNAL_MODULE].period;
+    return mixerSchedules[INTERNAL_MODULE];
   }
 #endif
 #if defined(HARDWARE_EXTERNAL_MODULE)
   if (mixerSchedules[EXTERNAL_MODULE].period) {
-    return mixerSchedules[EXTERNAL_MODULE].period;
+    return mixerSchedules[EXTERNAL_MODULE];
   }
 #endif
 #if defined(STM32) && !defined(SIMU)
   if (getSelectedUsbMode() == USB_JOYSTICK_MODE) {
-    return MIXER_SCHEDULER_JOYSTICK_PERIOD_US;
+    static const MixerSchedule joystick{MIXER_SCHEDULER_JOYSTICK_PERIOD_US, 0};
+    return joystick;
   }
 #endif
-  return MIXER_SCHEDULER_DEFAULT_PERIOD_US;
+  static const MixerSchedule idle{MIXER_SCHEDULER_DEFAULT_PERIOD_US, 0};
+  return idle;
+}
+
+uint16_t getMixerSchedulerPeriod()
+{
+  return activeSchedule().period;
+}
+
+uint16_t mixerSchedulerTakePeriod(uint16_t& nominalUs)
+{
+  const auto& schedule = activeSchedule();
+  nominalUs = schedule.period;
+  const uint16_t adjusted = schedule.adjusted;
+
+  // A correction belongs to this boundary. Never replay it after a skipped
+  // send, or when a previously inactive bay takes over the timer.
+  for (auto& s : mixerSchedules) s.adjusted = 0;
+  return adjusted ? adjusted : nominalUs;
 }
 
 void mixerSchedulerInit()
@@ -112,7 +127,7 @@ void mixerSchedulerInit()
   memset(mixerSchedules, 0, sizeof(mixerSchedules));
 }
 
-void mixerSchedulerSetPeriod(uint8_t moduleIdx, uint16_t periodUs)
+static uint16_t clampPeriod(uint16_t periodUs)
 {
   if (periodUs > 0 && periodUs < MIN_REFRESH_RATE) {
     periodUs = MIN_REFRESH_RATE;
@@ -121,7 +136,15 @@ void mixerSchedulerSetPeriod(uint8_t moduleIdx, uint16_t periodUs)
     periodUs = MAX_REFRESH_RATE;
   }
 
-  mixerSchedules[moduleIdx].period = periodUs;
+  return periodUs;
+}
+
+void mixerSchedulerSetPeriod(uint8_t moduleIdx, uint16_t periodUs,
+                             uint16_t adjustedUs)
+{
+  auto& schedule = mixerSchedules[moduleIdx];
+  schedule.period = clampPeriod(periodUs);
+  schedule.adjusted = adjustedUs == periodUs ? 0 : clampPeriod(adjustedUs);
 }
 
 uint16_t mixerSchedulerGetPeriod(uint8_t moduleIdx)

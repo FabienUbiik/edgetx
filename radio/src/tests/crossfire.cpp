@@ -167,6 +167,27 @@ struct crsf_frame_test {
   }
 };
 
+TEST(Crossfire, timingCorrection)
+{
+  crsf_frame_test ft;
+  if (!ft.ctx) GTEST_SKIP();
+
+  auto& sync = getModuleSyncStatus(EXTERNAL_MODULE);
+  const auto saved = sync;
+  // 9 ms nominal, -4500 us and +4500 us in tenths of a microsecond.
+  uint8_t early[] = {0xC8, 0x0D, 0x3A, 0xEA, 0xEE, 0x10, 0, 1, 0x5F, 0x90,
+                     0xFF, 0xFF, 0x50, 0x38, 0x2D};
+  uint8_t late[] = {0xC8, 0x0D, 0x3A, 0xEA, 0xEE, 0x10, 0, 1, 0x5F, 0x90,
+                    0, 0, 0xAF, 0xC8, 0x71};
+  ft.process(early);
+  EXPECT_EQ(sync.getAdjustedRefreshRate(), 4500);
+  EXPECT_EQ(sync.getAdjustedRefreshRate(), 9000);
+  ft.process(late);
+  EXPECT_EQ(sync.getAdjustedRefreshRate(), 13500);
+  EXPECT_EQ(sync.getAdjustedRefreshRate(), 9000);
+  sync = saved;
+}
+
 static uint8_t incomplete_frame[] = {
     // first frame
     0xEA, 0x14, 0xFF, 0x11, 0xFD, 0x05, 0x00, 0x00, 0x13, 0x01, 0x01,

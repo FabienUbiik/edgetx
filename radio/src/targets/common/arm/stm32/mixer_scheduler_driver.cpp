@@ -33,7 +33,7 @@ void mixerSchedulerStart()
 {
   stm32_timer_enable_clock(MIXER_SCHEDULER_TIMER);
 
-  MIXER_SCHEDULER_TIMER->CR1 &= ~TIM_CR1_CEN;
+  MIXER_SCHEDULER_TIMER->CR1 &= ~(TIM_CR1_CEN | TIM_CR1_ARPE);
   MIXER_SCHEDULER_TIMER->PSC   = MIXER_SCHEDULER_TIMER_FREQ / 1000000 - 1; // 1uS (1Mhz)
   MIXER_SCHEDULER_TIMER->CCER  = 0;
   MIXER_SCHEDULER_TIMER->CCMR1 = 0;
@@ -100,8 +100,17 @@ extern "C" void MIXER_SCHEDULER_TIMER_IRQHandler(void)
   MIXER_SCHEDULER_TIMER->SR = ~TIM_SR_UIF;
   mixerSchedulerDisableTrigger();
 
-  // set next period
-  MIXER_SCHEDULER_TIMER->ARR = getMixerSchedulerPeriod() - 1;
+  // Change the interval that just started. Preload the nominal period so
+  // the next overflow restores it even if the mixer still has UIE masked.
+  uint16_t nominal;
+  const uint16_t period = mixerSchedulerTakePeriod(nominal);
+  auto timer = MIXER_SCHEDULER_TIMER;
+  timer->CR1 &= ~TIM_CR1_ARPE;
+  timer->ARR = period - 1;
+  if (period != nominal) {
+    timer->CR1 |= TIM_CR1_ARPE;
+    timer->ARR = nominal - 1;
+  }
 
   // trigger mixer start
   mixerSchedulerISRTrigger();

@@ -206,7 +206,8 @@ static void crossfireSetupMixerScheduler(uint8_t module)
 {
   ModuleSyncStatus& status = getModuleSyncStatus(module);
   if (status.isValid()) {
-    mixerSchedulerSetPeriod(module, status.getAdjustedRefreshRate());
+    mixerSchedulerSetPeriod(module, status.refreshRate,
+                            status.getAdjustedRefreshRate());
   } else {
     mixerSchedulerSetPeriod(module, CROSSFIRE_PERIOD(module));
   }

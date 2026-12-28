@@ -40,8 +40,9 @@ void mixerSchedulerStart();
 // Stop the scheduler timer
 void mixerSchedulerStop();
 
-// Set the scheduling period for a given module
-void mixerSchedulerSetPeriod(uint8_t moduleIdx, uint16_t periodUs);
+// An optional adjusted period applies only at the next timer boundary.
+void mixerSchedulerSetPeriod(uint8_t moduleIdx, uint16_t periodUs,
+                             uint16_t adjustedUs = 0);
 
 // Get the scheduling period for a given module
 uint16_t mixerSchedulerGetPeriod(uint8_t moduleIdx);
@@ -66,8 +67,11 @@ bool mixerSchedulerIsOverloaded();
 // Trigger mixer from heartbeat interrupt 
 void mixerSchedulerSoftTrigger();
 
-// Fetch the current scheduling period
+// Read the nominal period without consuming a phase correction.
 uint16_t getMixerSchedulerPeriod();
+
+// Timer ISR only. Return the next period and the rate to resume afterwards.
+uint16_t mixerSchedulerTakePeriod(uint16_t& nominalUs);
 
 // Trigger mixer from an ISR
 void mixerSchedulerISRTrigger();
@@ -77,7 +81,7 @@ void mixerSchedulerISRTrigger();
 #define mixerSchedulerInit()
 #define mixerSchedulerStart()
 #define mixerSchedulerStop()
-#define mixerSchedulerSetPeriod(m,p) ((void)(p))
+inline void mixerSchedulerSetPeriod(uint8_t, uint16_t, uint16_t = 0) {}
 #define mixerSchedulerGetPeriod(m) ((uint16_t)MIXER_SCHEDULER_DEFAULT_PERIOD_US)
 
 #define mixerSchedulerEnableTrigger()
